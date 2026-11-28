@@ -1,3 +1,4 @@
+import { buildSignInEmail } from "@dawn-studio/auth";
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 import {
   getServerSession,
@@ -6,9 +7,21 @@ import {
 } from "next-auth";
 import DiscordProvider from "next-auth/providers/discord";
 import EmailProvider from "next-auth/providers/email";
+import GoogleProvider from "next-auth/providers/google";
 
 import { env } from "~/env";
 import { getAdapter } from "~/server/d1-adapter";
+import { getAuthDb } from "~/server/db";
+import {
+  CODE_TTL_MS,
+  MAX_CODE_ATTEMPTS,
+  RATE_WINDOW_MS,
+  SEND_LIMIT_EMAIL,
+  d1CodeStore,
+  mintSignInCode,
+  prismaCodeStore,
+  type SignInCodeStore,
+} from "~/server/signin-code";
 
 /**
  * Module augmentation for `next-auth` types. Allows us to add custom properties to the `session`
@@ -56,12 +69,29 @@ function getEmailFrom(): string {
     : "Holdr <login@holdr.lol>";
 }
 
-const esc = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+/** The code-leg store for this request: D1 on Workers, Prisma locally. */
+export function getCodeStore(): SignInCodeStore {
+  try {
+    const db = getCloudflareContext().env.DB as
+      | import("@cloudflare/workers-types").D1Database
+      | undefined;
+    if (db) return d1CodeStore(db);
+  } catch {
+    // Not in a worker request scope — local dev falls through to Prisma.
+  }
+  return prismaCodeStore(getAuthDb());
+}
 
 /**
  * Passwordless sign-in email via the Resend HTTP API (Workers have no SMTP).
  * Throws a clear error when RESEND_API_KEY is missing so the UI can show it.
+ *
+ * APP AUTH STANDARD: the email carries the magic link as a BUTTON and
+ * a 6-digit code as one login intent (the united @dawn-studio/auth
+ * template). The code is minted here, on the same send as the link;
+ * either redemption burns both (see src/server/signin-code.ts).
+ * Sends are rate-limited to 3/email/10min (the per-IP limit rides on
+ * the auth route handler, which is where the request IP exists).
  */
 async function sendVerificationRequest(params: {
   identifier: string;
@@ -74,6 +104,29 @@ async function sendVerificationRequest(params: {
       "Email login is not configured: set the RESEND_API_KEY secret.",
     );
   }
+  const store = getCodeStore();
+  const allowed = await store.hitRateLimit(
+    `send:email:${params.identifier}`,
+    SEND_LIMIT_EMAIL,
+    RATE_WINDOW_MS,
+    Date.now(),
+  );
+  if (!allowed) {
+    throw new Error(
+      "Too many sign-in emails — wait a few minutes and try again.",
+    );
+  }
+  const code = await mintSignInCode(store, params.identifier);
+  const mail = buildSignInEmail({
+    appName: "Holdr",
+    domain: "holdr.lol",
+    brandColor: "#059669",
+    link: params.url,
+    code,
+    toEmail: params.identifier,
+    ttlMs: CODE_TTL_MS,
+    maxAttempts: MAX_CODE_ATTEMPTS,
+  });
   const from = params.provider.from ?? getEmailFrom();
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -84,14 +137,9 @@ async function sendVerificationRequest(params: {
     body: JSON.stringify({
       from,
       to: [params.identifier],
-      subject: "Sign in to Holdr",
-      text: `Sign in to Holdr:\n\n${params.url}\n\nThis link expires in 24 hours. If you didn't request it, ignore this email.`,
-      html: `<div style="font-family:sans-serif;max-width:480px;margin:0 auto">
-        <h2>Sign in to Holdr</h2>
-        <p><a href="${esc(params.url)}" style="display:inline-block;padding:12px 24px;background:#059669;color:#fff;text-decoration:none;border-radius:8px">Sign in</a></p>
-        <p style="color:#666;font-size:14px">This link expires in 24 hours. If you didn't request it, ignore this email.</p>
-        <p style="color:#999;font-size:12px">${esc(params.url)}</p>
-      </div>`,
+      subject: mail.subject,
+      text: mail.text,
+      html: mail.html,
     }),
   });
   if (!res.ok) {
@@ -130,9 +178,20 @@ export const getAuthOptions = (): NextAuthOptions => {
   const providers: NextAuthOptions["providers"] = [
     EmailProvider({
       from: getEmailFrom(),
+      // APP AUTH STANDARD: the link (and the code minted beside it)
+      // live for 15 minutes — not NextAuth's 24-hour default.
+      maxAge: CODE_TTL_MS / 1000,
       sendVerificationRequest,
     }),
   ];
+  if (env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET) {
+    providers.push(
+      GoogleProvider({
+        clientId: env.GOOGLE_CLIENT_ID,
+        clientSecret: env.GOOGLE_CLIENT_SECRET,
+      }),
+    );
+  }
   if (env.DISCORD_CLIENT_ID && env.DISCORD_CLIENT_SECRET) {
     providers.push(
       DiscordProvider({

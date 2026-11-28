@@ -19,6 +19,11 @@ export default function LoginPage() {
     "idle",
   );
   const [errorMsg, setErrorMsg] = useState("");
+  const [code, setCode] = useState("");
+  const [codeState, setCodeState] = useState<
+    "idle" | "checking" | "error"
+  >("idle");
+  const [codeMsg, setCodeMsg] = useState("");
   const emailQ = api.auth.emailConfigured.useQuery(undefined, {
     staleTime: 60_000,
     retry: false,
@@ -69,8 +74,9 @@ export default function LoginPage() {
           <h1 className="text-xl font-extrabold tracking-tight">Sign in</h1>
         </div>
         <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
-          We&apos;ll email you a magic link — no password needed. Signing in is
-          optional; it just lets you save your IBKR connection to your account.
+          We&apos;ll email you a sign-in link and a 6-digit code — no
+          password needed. Signing in is optional; it just lets you save
+          your IBKR connection to your account.
         </p>
 
         {emailQ.isSuccess && !configured && (
@@ -81,10 +87,79 @@ export default function LoginPage() {
         )}
 
         {state === "sent" ? (
-          <p className="mt-4 rounded-lg border border-emerald-900 bg-emerald-950/40 p-3 text-sm text-emerald-300">
-            Check your inbox — we sent a sign-in link to{" "}
-            <b>{email.trim()}</b>. It expires in 24 hours.
-          </p>
+          <div className="mt-4 space-y-3">
+            <p className="rounded-lg border border-emerald-900 bg-emerald-950/40 p-3 text-sm text-emerald-300">
+              Check your inbox — we sent a sign-in link and a 6-digit code
+              to <b>{email.trim()}</b>. Both expire in 15 minutes, and
+              using either one uses up the other.
+            </p>
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setCodeState("checking");
+                setCodeMsg("");
+                try {
+                  const res = await fetch("/api/auth/verify-code", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                      email: email.trim(),
+                      code: code.trim(),
+                    }),
+                  });
+                  if (res.ok) {
+                    window.location.assign("/");
+                    return;
+                  }
+                  const data = (await res.json().catch(() => ({}))) as {
+                    error?: string;
+                  };
+                  setCodeState("error");
+                  setCodeMsg(
+                    data.error ??
+                      "That code didn't work — check it and try again.",
+                  );
+                } catch {
+                  setCodeState("error");
+                  setCodeMsg("That code didn't work — please try again.");
+                }
+              }}
+              className="space-y-3"
+            >
+              <label className="block">
+                <span className="text-xs uppercase tracking-wide text-zinc-500">
+                  6-digit code from the email
+                </span>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  required
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  placeholder="123456"
+                  className={`${inputCls} mt-1 tracking-[0.3em]`}
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={codeState === "checking" || code.trim().length !== 6}
+                className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {codeState === "checking" ? "Checking…" : "Sign in with code"}
+              </button>
+              {codeState === "error" && codeMsg && (
+                <p className="text-sm text-rose-400">{codeMsg}</p>
+              )}
+              <p className="text-xs leading-snug text-zinc-500">
+                Added Holdr to your home screen? Open that app, request a
+                code there, and type it in there — the code signs in the
+                app you type it in; the email link only signs in your
+                browser.
+              </p>
+            </form>
+          </div>
         ) : (
           <form onSubmit={submit} className="mt-4 space-y-3">
             <label className="block">

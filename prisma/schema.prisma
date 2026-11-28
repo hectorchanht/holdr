@@ -325,6 +325,26 @@ model VerificationToken {
     @@unique([identifier, token])
 }
 
+// The 6-digit code leg of email sign-in (APP AUTH STANDARD — see
+// src/server/signin-code.ts). One live code per email, minted in the
+// same send as the NextAuth verification token; using either burns
+// both. Only the hash is stored: sha256('code:' + code).
+model SignInCode {
+    identifier String   @id
+    codeHash   String
+    attempts   Int      @default(0)
+    expires    DateTime
+    createdAt  DateTime @default(now())
+}
+
+// Fixed-window rate-limit counters for the auth flows, keyed like
+// "send:email:<addr>", "send:ip:<ip>", "code:email:<addr>".
+model AuthRateLimit {
+    key         String   @id
+    count       Int
+    windowStart DateTime
+}
+
 // Daily portfolio snapshot for the equity-curve chart. Recorded client-side
 // (once per day on dashboard load) because broker positions live in the
 // browser's IBKR snapshot, not on the server.

@@ -227,6 +227,17 @@ export function createD1Adapter(d1: D1Database): Adapter {
         identifier,
         token,
       ).run();
+      // Mutual burn (APP AUTH STANDARD): using the magic link kills
+      // the 6-digit code minted in the same email. Best-effort — a
+      // missing SignInCode table must never break a link sign-in.
+      try {
+        await q(
+          `DELETE FROM "SignInCode" WHERE "identifier" = ?`,
+          identifier,
+        ).run();
+      } catch {
+        // no code leg in this database yet — nothing to burn
+      }
       const vt: VerificationToken = {
         identifier: r.identifier as string,
         token: r.token as string,
@@ -244,5 +255,24 @@ export function createD1Adapter(d1: D1Database): Adapter {
 export function getAdapter(): Adapter {
   const d1 = getD1();
   if (d1) return createD1Adapter(d1);
-  return PrismaAdapter(getAuthDb()) as Adapter;
+  const prisma = getAuthDb();
+  const adapter = PrismaAdapter(prisma) as Adapter;
+  // Same mutual burn as the D1 adapter: a used link kills the code.
+  const origUse = adapter.useVerificationToken?.bind(adapter);
+  if (origUse) {
+    adapter.useVerificationToken = async (params) => {
+      const vt = await origUse(params);
+      if (vt) {
+        try {
+          await prisma.signInCode.deleteMany({
+            where: { identifier: params.identifier },
+          });
+        } catch {
+          // no code leg in this database yet — nothing to burn
+        }
+      }
+      return vt;
+    };
+  }
+  return adapter;
 }
