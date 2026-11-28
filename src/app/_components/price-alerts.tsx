@@ -98,7 +98,7 @@ export function PriceAlerts() {
   const alerts = listQ.data ?? [];
   // Stable: ties keep server order.
   const sortPa = (list: AlertRow[]) =>
-    [...list].sort((a, b) =>
+    list.toSorted((a, b) =>
       paSort === "target"
         ? a.targetPrice - b.targetPrice
         : a.symbol.localeCompare(b.symbol),

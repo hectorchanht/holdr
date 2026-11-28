@@ -166,7 +166,7 @@ export function InvestedValueChart({
       if (tipDateRef.current !== null)
         tipDateRef.current.textContent = timeToIso(param.time);
       if (tipRowsRef.current !== null) {
-        tipRowsRef.current.innerHTML = "";
+        tipRowsRef.current.replaceChildren();
         const rows: Array<[string, string, string]> = [
           ["Value", fmt(vDatum.value), "#e4e4e7"],
           ["Invested", fmt(iDatum.value), INVESTED_COLOR],

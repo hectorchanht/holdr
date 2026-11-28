@@ -366,8 +366,7 @@ function HoldingsTable({
     () =>
       (txnsQuery.data ?? [])
         .filter((t) => t.symbol === inspectSymbol)
-        .slice()
-        .sort(
+        .toSorted(
           (a, b) =>
             new Date(b.executedAt).getTime() - new Date(a.executedAt).getTime(),
         ),

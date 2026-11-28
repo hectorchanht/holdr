@@ -189,6 +189,7 @@ export function SponsoredVerify() {
             if (status === "error") setStatus("idle");
           }}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Enter") void verify();
           }}
           placeholder="License key"

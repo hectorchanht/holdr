@@ -124,7 +124,7 @@ export function DiamondHands({
 
   const stats = statsQ.data;
   const positions = useMemo(
-    () => [...(stats?.positions ?? [])].sort((a, b) => b.marketValue - a.marketValue),
+    () => (stats?.positions ?? []).toSorted((a, b) => b.marketValue - a.marketValue),
     [stats],
   );
 

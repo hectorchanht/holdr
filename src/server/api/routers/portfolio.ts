@@ -597,8 +597,8 @@ export const portfolioRouter = createTRPCRouter({
         if (!firstBuy.has(t.symbol)) firstBuy.set(t.symbol, day);
       }
 
-      const top = [...rows]
-        .sort((a, b) => (b.marketValue ?? 0) - (a.marketValue ?? 0))
+      const top = rows
+        .toSorted((a, b) => (b.marketValue ?? 0) - (a.marketValue ?? 0))
         .slice(0, 8);
 
       const positions = await Promise.all(
@@ -918,8 +918,8 @@ export const portfolioRouter = createTRPCRouter({
     .query(async ({ input }) => {
       // Defense in depth: cap the prompt at the top 200 positions by
       // value (zod already enforces .max(200) on the input).
-      const positions = [...input.positions]
-        .sort((a, b) => b.marketValue - a.marketValue)
+      const positions = input.positions
+        .toSorted((a, b) => b.marketValue - a.marketValue)
         .slice(0, 200);
       const result = await generateInsights({ ...input, positions });
       return { ...result, generatedAt: new Date().toISOString() };

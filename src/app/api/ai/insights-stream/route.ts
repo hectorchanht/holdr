@@ -56,8 +56,8 @@ export async function POST(req: NextRequest) {
     async start(controller) {
       try {
         // Keep the prompt bounded even if a client sends the max.
-        const positions = [...body.positions]
-          .sort((a, b) => b.marketValue - a.marketValue)
+        const positions = body.positions
+          .toSorted((a, b) => b.marketValue - a.marketValue)
           .slice(0, 200);
         const gen = generateInsightsStream({
           positions,

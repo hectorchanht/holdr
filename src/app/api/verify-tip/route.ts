@@ -51,14 +51,12 @@ async function verifyWithGumroad(licenseKey: string): Promise<boolean> {
     product_permalink: PRODUCT_PERMALINK,
     license_key: licenseKey,
   });
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 10_000);
   try {
     const res = await fetch(GUMROAD_VERIFY_URL, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: body.toString(),
-      signal: controller.signal,
+      signal: AbortSignal.timeout(10_000),
     });
     if (!res.ok) return false;
     const data = (await res.json()) as GumroadVerifyResponse;
@@ -71,8 +69,6 @@ async function verifyWithGumroad(licenseKey: string): Promise<boolean> {
   } catch {
     // Network error, timeout, bad JSON — fail closed.
     return false;
-  } finally {
-    clearTimeout(timeout);
   }
 }
 

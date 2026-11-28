@@ -65,7 +65,7 @@ export function YoloMeter({ rows }: { rows: HoldingRow[] }) {
   );
   if (priced.length === 0) return null;
 
-  const byWeight = [...priced].sort(
+  const byWeight = priced.toSorted(
     (a, b) => (b.weightPct ?? 0) - (a.weightPct ?? 0),
   );
   const top = byWeight[0]!;

@@ -182,7 +182,7 @@ export function SourceStackChart({
       if (tipDateRef.current !== null)
         tipDateRef.current.textContent = timeToIso(param.time);
       if (tipRowsRef.current !== null) {
-        tipRowsRef.current.innerHTML = "";
+        tipRowsRef.current.replaceChildren();
         const totalRow = document.createElement("div");
         totalRow.className = "flex items-center justify-between gap-3";
         const tl = document.createElement("span");
