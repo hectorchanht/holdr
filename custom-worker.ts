@@ -105,33 +105,16 @@ const worker = openNextWorker as unknown as {
 };
 
 /**
- * Hashed Next.js assets are content-addressed, so they can be cached
- * forever — but the assets binding serves them `max-age=0,
- * must-revalidate`, which made every repeat visit revalidate the whole
- * JS/CSS closure. Stamp immutable caching on 200s under /_next/static/
- * (fleet step 8; the same win PennyVest banked via _headers on Pages,
- * done here at the worker because Workers Assets has no _headers).
+ * Immutable caching for the hashed /_next/static/* assets lives at the
+ * holdr.lol ZONE, not here: a response-header transform rule sets
+ * `Cache-Control: public, max-age=31536000, immutable` on that path
+ * prefix (fleet step 8). Asset-first serving bypasses this fetch
+ * handler, and `run_worker_first: true` in wrangler.jsonc breaks the
+ * Workers Builds pipeline — do not re-add either mechanism here.
  */
-async function fetchWithAssetCaching(
-  request: Request,
-  env: CloudflareEnv,
-  ctx: ExecutionContext,
-): Promise<Response> {
-  const res = await worker.fetch(request, env, ctx);
-  const { pathname } = new URL(request.url);
-  if (pathname.startsWith("/_next/static/") && res.status === 200) {
-    const next = new Response(res.body, res);
-    next.headers.set(
-      "Cache-Control",
-      "public, max-age=31536000, immutable",
-    );
-    return next;
-  }
-  return res;
-}
-
 export default {
-  fetch: fetchWithAssetCaching,
+  fetch: (request: Request, env: CloudflareEnv, ctx: ExecutionContext) =>
+    worker.fetch(request, env, ctx),
   async scheduled(
     _event: ScheduledEvent,
     env: CloudflareEnv,
