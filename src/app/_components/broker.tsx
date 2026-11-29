@@ -40,6 +40,9 @@ import {
   type DataColumn,
 } from "~/app/_components/ui";
 import { DividendIncome } from "~/app/_components/dividend-income";
+import { Button, IconButton, TextInput } from "@astryxdesign/core";
+
+import { AstryxScope } from "~/app/_components/astryx-scope";
 
 type SyncResult = RouterOutputs["ibkr"]["sync"];
 type Analytics = RouterOutputs["ibkr"]["analytics"];
@@ -711,15 +714,15 @@ function GearMenu({
   const [open, setOpen] = useState(false);
   return (
     <div className="relative shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-label="IBKR settings"
-        title="IBKR settings"
-        className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-2 text-zinc-400 hover:text-zinc-200"
-      >
-        <Settings size={16} />
-      </button>
+      <AstryxScope>
+        <IconButton
+          label="IBKR settings"
+          tooltip="IBKR settings"
+          variant="secondary"
+          icon={<Settings size={16} />}
+          onClick={() => setOpen((o) => !o)}
+        />
+      </AstryxScope>
       {open && (
         <>
           <div
@@ -911,13 +914,15 @@ function CopyAiPrompt() {
       <p className="mt-1.5 text-xs leading-relaxed text-zinc-300">
         {IBKR_AI_PROMPT}
       </p>
-      <button
-        type="button"
-        onClick={copy}
-        className="mt-2 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-1.5 text-xs font-semibold text-zinc-200 hover:bg-zinc-700"
-      >
-        {copied ? (<><Check size={14} className="mr-1.5 inline" />Copied</>) : (<><Copy size={14} className="mr-1.5 inline" />Copy prompt</>)}
-      </button>
+      <AstryxScope className="mt-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          label={copied ? "Copied" : "Copy prompt"}
+          icon={copied ? <Check size={14} /> : <Copy size={14} />}
+          onClick={copy}
+        />
+      </AstryxScope>
     </div>
   );
 }
@@ -958,57 +963,56 @@ function ConnectForm({ onConnect }: { onConnect: (c: Creds) => void }) {
         guideLabel="IBKR guide: Flex Web Service"
       />
       <CopyAiPrompt />
-      <div className="mt-4 space-y-3">
-        <label className="block">
-          <span className="text-xs uppercase tracking-wide text-zinc-500">Flex Web Service token</span>
-          <input
-            type="password"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            placeholder="Paste your token"
-            autoComplete="off"
-            className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
-          />
-        </label>
-        <label className="block">
-          <span className="text-xs uppercase tracking-wide text-zinc-500">Flex Query ID</span>
-          <input
-            value={queryId}
-            onChange={(e) => setQueryId(e.target.value)}
-            placeholder="e.g. 123456"
-            inputMode="numeric"
-            autoComplete="off"
-            className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
-          />
-        </label>
-        <button
-          disabled={!valid}
-          onClick={() => onConnect({ token: token.trim(), queryId: queryId.trim() })}
-          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
-        >
-          Connect &amp; sync
-        </button>
+      <AstryxScope className="mt-4 space-y-3">
+        <TextInput
+          label="Flex Web Service token"
+          type="password"
+          value={token}
+          onChange={(v) => setToken(v)}
+          placeholder="Paste your token"
+          autoComplete="off"
+          width="100%"
+        />
+        <TextInput
+          label="Flex Query ID"
+          value={queryId}
+          onChange={(v) => setQueryId(v)}
+          placeholder="e.g. 123456"
+          inputMode="numeric"
+          autoComplete="off"
+          width="100%"
+        />
+        <Button
+          variant="primary"
+          label="Connect & sync"
+          isDisabled={!valid}
+          onClick={() => {
+            // Outcome guard: isDisabled is aria-only.
+            if (!valid) return;
+            onConnect({ token: token.trim(), queryId: queryId.trim() });
+          }}
+        />
         <div>
-          <button
-            type="button"
+          <Button
+            variant="ghost"
+            size="sm"
+            label="Import from exported file"
+            icon={<Upload size={14} />}
             onClick={() => importRef.current?.click()}
-            className="inline-flex items-center gap-1.5 text-xs text-zinc-400 hover:text-zinc-200"
-          >
-            <Upload size={14} />
-            Import from exported file
-          </button>
-          <input
-            ref={importRef}
-            type="file"
-            accept=".json,application/json"
-            className="hidden"
-            tabIndex={-1}
-            aria-hidden="true"
-            onChange={onFile}
           />
-          {fileError && <p className="mt-1.5 text-xs text-rose-400">{fileError}</p>}
         </div>
-      </div>
+      </AstryxScope>
+      {/* Deliberate remain: native file input (file inputs stay native). */}
+      <input
+        ref={importRef}
+        type="file"
+        accept=".json,application/json"
+        className="hidden"
+        tabIndex={-1}
+        aria-hidden="true"
+        onChange={onFile}
+      />
+      {fileError && <p className="mt-1.5 text-xs text-rose-400">{fileError}</p>}
       <p className="mt-3 text-xs text-zinc-500">
         Your token is stored only in this browser (localStorage) and sent to
         IBKR when you sync — it&apos;s never saved on the server. Flex data is
@@ -1480,12 +1484,14 @@ function BrowserBrokerCard({
     return (
       <>
         {session?.user && savedQ.data?.saved && (
-          <button
-            onClick={() => setShowForm(false)}
-            className="mb-2 inline-flex items-center gap-1.5 text-sm text-zinc-400 hover:text-zinc-200"
-          >
-            <ArrowLeft size={15} /> Back to saved credentials
-          </button>
+          <AstryxScope className="mb-2">
+            <Button
+              variant="ghost"
+              label="Back to saved credentials"
+              icon={<ArrowLeft size={15} />}
+              onClick={() => setShowForm(false)}
+            />
+          </AstryxScope>
         )}
         <ConnectForm
           onConnect={(c) => {

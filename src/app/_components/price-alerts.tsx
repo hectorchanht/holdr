@@ -4,7 +4,10 @@ import { useState } from "react";
 import { useSession } from "next-auth/react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Bell, BellPlus, X } from "lucide-react";
 
+import { Button, IconButton, TextInput } from "@astryxdesign/core";
+
 import { api, type RouterOutputs } from "~/trpc/react";
+import { AstryxScope } from "~/app/_components/astryx-scope";
 import { track } from "~/lib/posthog";
 
 /**
@@ -30,9 +33,6 @@ function loadPaSort(): PriceAlertSort {
 
 /** Native-currency prefix for display (HKEX codes are numeric). */
 const csym = (s: string) => (/^\d{1,5}$/.test(s.trim()) ? "HK$" : "$");
-
-const inputCls =
-  "w-full rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 dark:placeholder-zinc-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500";
 
 export function PriceAlerts() {
   const { status } = useSession();
@@ -108,6 +108,8 @@ export function PriceAlerts() {
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
+    // Outcome guard: isDisabled is aria-only.
+    if (create.isPending) return;
     setError(null);
     const px = Number(target);
     if (!symbol.trim()) {
@@ -149,14 +151,16 @@ export function PriceAlerts() {
           triggered
         </span>
       )}
-      <button
-        onClick={() => remove.mutate({ id: a.id })}
-        className="ml-auto shrink-0 rounded-md px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-100 hover:text-rose-500 dark:hover:bg-zinc-800 dark:hover:text-rose-400"
-        title="Delete alert"
-        aria-label={`Delete alert for ${a.symbol}`}
-      >
-        <X size={14} />
-      </button>
+      <AstryxScope className="ml-auto shrink-0">
+        <IconButton
+          variant="ghost"
+          size="sm"
+          label={`Delete alert for ${a.symbol}`}
+          tooltip="Delete alert"
+          icon={<X size={14} />}
+          onClick={() => remove.mutate({ id: a.id })}
+        />
+      </AstryxScope>
     </li>
   );
 
@@ -164,29 +168,28 @@ export function PriceAlerts() {
     <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white/60 p-0 dark:border-zinc-800 dark:bg-zinc-900/60">
       <form
         onSubmit={submit}
-        className="grid grid-cols-2 gap-3 border-b border-zinc-200 p-4 dark:border-zinc-800 sm:p-5"
+        className="border-b border-zinc-200 p-4 dark:border-zinc-800 sm:p-5"
       >
-        <div className="col-span-1">
-          <label className="mb-1 block text-xs text-zinc-500">Symbol</label>
-          <input
-            className={`${inputCls} uppercase`}
+       <div className="grid grid-cols-2 gap-3">
+        <AstryxScope className="col-span-1">
+          <TextInput
+            label="Symbol"
             placeholder="AAPL"
             value={symbol}
-            onChange={(e) => setSymbol(e.target.value.toUpperCase())}
+            onChange={(v) => setSymbol(v.toUpperCase())}
+            width="100%"
           />
-        </div>
-        <div className="col-span-1">
-          <label className="mb-1 block text-xs text-zinc-500">
-            Target price
-          </label>
-          <input
-            className={inputCls}
+        </AstryxScope>
+        <AstryxScope className="col-span-1">
+          <TextInput
+            label="Target price"
             inputMode="decimal"
             placeholder="300.00"
             value={target}
-            onChange={(e) => setTarget(e.target.value)}
+            onChange={(v) => setTarget(v)}
+            width="100%"
           />
-        </div>
+        </AstryxScope>
         <div className="col-span-1">
           <label className="mb-1 block text-xs text-zinc-500">Alert when</label>
           <div className="flex overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-700">
@@ -214,22 +217,30 @@ export function PriceAlerts() {
             ))}
           </div>
         </div>
-        <div className="col-span-1 flex items-end">
-          <button
+        <AstryxScope className="col-span-1 flex items-end">
+          <Button
             type="submit"
-            disabled={create.isPending}
-            aria-label="Add alert"
-            title="Add alert"
-            className="flex w-full items-center justify-center rounded-lg bg-amber-600 py-2 text-sm font-semibold text-white transition hover:bg-amber-500 disabled:opacity-50"
-          >
-            <BellPlus size={16} className={create.isPending ? "animate-pulse" : ""} />
-          </button>
-        </div>
+            variant="primary"
+            isIconOnly
+            width="100%"
+            icon={
+              <BellPlus
+                size={16}
+                className={create.isPending ? "animate-pulse" : ""}
+              />
+            }
+            label="Add alert"
+            tooltip="Add alert"
+            isDisabled={create.isPending}
+            isLoading={create.isPending}
+          />
+        </AstryxScope>
         {error && (
           <p className="col-span-2 text-sm text-rose-500 dark:text-rose-400">
             {error}
           </p>
         )}
+       </div>
       </form>
       {listQ.isLoading ? (
         <p className="px-4 py-4 text-sm text-zinc-500">Loading alerts…</p>

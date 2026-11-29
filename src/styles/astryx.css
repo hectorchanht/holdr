@@ -1,0 +1,13 @@
+/*
+ * Astryx sheets for Holdr (fleet optimization wave step 8, 2026-11-29).
+ *
+ * Import order is load-bearing (the HuntSteals pilot's make-or-break
+ * lesson): layout.tsx imports this file AFTER ~/styles/globals.css, so
+ * the Astryx cascade layers are declared after Tailwind's. The Dawn
+ * theme (the fleet's single token intake point) comes after core, and
+ * the Holdr scope file (brand mapping + the Tailwind v3 preflight
+ * shield) stays last.
+ */
+@import "@astryxdesign/core/astryx.css";
+@import "@dawn-studio/astryx-theme/theme.css";
+@import "./astryx-scope.css";

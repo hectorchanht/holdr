@@ -79,25 +79,28 @@ function trackFirstOpen(): void {
 /**
  * Initialize PostHog once, in the browser. Safe to call from a client
  * component's useEffect; repeated calls are no-ops.
+ *
+ * Init itself goes through @dawn-studio/analytics (fleet step 8,
+ * 2026-11-29): the Dawn preset pins the shared-project posture in one
+ * place — autocapture off, pageview/pageleave on, session recording
+ * explicitly OFF (Holdr previously relied on a comment + the project
+ * default while every other fleet app set it in code), person_profiles
+ * identified_only, localStorage persistence, respect_dnt — and
+ * registers the `app` super property that keeps holdr's data separable
+ * in the shared project. Both modules are dynamically imported so SSR
+ * never evaluates them and the SDK stays out of the first paint; the
+ * posthog-js singleton the preset initialises is the same instance
+ * track() captures on.
  */
 export function initAnalytics(): void {
   if (inited || typeof window === "undefined") return;
   inited = true;
   const key = process.env.NEXT_PUBLIC_POSTHOG_KEY ?? FALLBACK_KEY;
   const host = process.env.NEXT_PUBLIC_POSTHOG_HOST ?? FALLBACK_HOST;
-  void import("posthog-js")
-    .then((mod) => {
+  void Promise.all([import("posthog-js"), import("@dawn-studio/analytics")])
+    .then(([mod, analytics]) => {
       ph = mod.default;
-      ph.init(key, {
-        api_host: host,
-        autocapture: false,
-        capture_pageview: true,
-        capture_pageleave: true,
-        // Session replay stays OFF (cost + privacy).
-      });
-      // CRITICAL: shared project — this super property keeps holdr's
-      // data separable from the other apps.
-      ph.register({ app: POSTHOG_APP });
+      analytics.initAnalytics({ app: POSTHOG_APP, apiKey: key, host });
       trackFirstOpen();
     })
     .catch(() => {

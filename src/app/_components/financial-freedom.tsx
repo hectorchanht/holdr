@@ -14,7 +14,10 @@ import {
   X,
 } from "lucide-react";
 
+import { Button, IconButton, TextInput } from "@astryxdesign/core";
+
 import { api } from "~/trpc/react";
+import { AstryxScope } from "~/app/_components/astryx-scope";
 import { useCurrency } from "~/app/_components/currency";
 import { InfoTip, StatCard } from "~/app/_components/ui";
 import {
@@ -79,26 +82,24 @@ function NumField({
   step?: number;
   suffix?: string;
 }) {
+  // min/max/step were native number-input hints; TextInput has no
+  // equivalents — the caller's onChange still receives Number(v), so
+  // empty/invalid text collapses to 0 exactly as before.
+  void min;
+  void max;
+  void step;
   return (
-    <label className="block min-w-0">
-      <span className="text-xs font-medium text-zinc-500">{label}</span>
-      <div className="relative mt-1">
-        <input
-          type="number"
-          min={min}
-          max={max}
-          step={step}
-          value={Number.isFinite(value) ? value : 0}
-          onChange={(e) => onChange(Number(e.target.value))}
-          className="w-full rounded-lg border border-zinc-300 bg-white py-2 pl-3 pr-10 text-sm tabular-nums text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+    <div className="min-w-0">
+      <AstryxScope>
+        <TextInput
+          label={suffix ? `${label} (${suffix})` : label}
+          inputMode="decimal"
+          value={String(Number.isFinite(value) ? value : 0)}
+          onChange={(v) => onChange(Number(v))}
+          width="100%"
         />
-        {suffix && (
-          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-xs text-zinc-500">
-            {suffix}
-          </span>
-        )}
-      </div>
-    </label>
+      </AstryxScope>
+    </div>
   );
 }
 
@@ -431,14 +432,15 @@ export function FinancialFreedom({
         <p className="text-sm text-zinc-500">
           Your numbers are in <span className="font-semibold text-zinc-700 dark:text-zinc-300">{currency}</span> and stay in this browser.
         </p>
-        <button
-          type="button"
-          onClick={() => setShowSettings((s) => !s)}
-          className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-300 px-2.5 py-1.5 text-xs font-semibold text-zinc-700 hover:border-zinc-500 dark:border-zinc-700 dark:text-zinc-300"
-        >
-          {showSettings ? <X size={14} /> : <SlidersHorizontal size={14} />}
-          Your numbers
-        </button>
+        <AstryxScope className="shrink-0">
+          <Button
+            variant="secondary"
+            size="sm"
+            label="Your numbers"
+            icon={showSettings ? <X size={14} /> : <SlidersHorizontal size={14} />}
+            onClick={() => setShowSettings((s) => !s)}
+          />
+        </AstryxScope>
       </div>
 
       {showSettings && (
@@ -558,28 +560,28 @@ export function FinancialFreedom({
       <div>
         <div className="flex items-center justify-between">
           <SectionTitle icon={Flag}>Goals</SectionTitle>
-          <button
-            type="button"
-            onClick={() => setAddingGoal((a) => !a)}
-            className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 px-2 py-1 text-xs font-semibold text-zinc-700 hover:border-zinc-500 dark:border-zinc-700 dark:text-zinc-300"
-          >
-            {addingGoal ? <X size={13} /> : <Plus size={13} />}
-            {addingGoal ? "Cancel" : "Add goal"}
-          </button>
+          <AstryxScope>
+            <Button
+              variant="secondary"
+              size="sm"
+              label={addingGoal ? "Cancel" : "Add goal"}
+              icon={addingGoal ? <X size={13} /> : <Plus size={13} />}
+              onClick={() => setAddingGoal((a) => !a)}
+            />
+          </AstryxScope>
         </div>
 
         {addingGoal && (
           <div className="mt-2 grid grid-cols-2 gap-3 rounded-xl border border-zinc-200 p-3 dark:border-zinc-800 sm:grid-cols-[1fr_1fr_1fr_auto]">
-            <label className="block min-w-0">
-              <span className="text-xs font-medium text-zinc-500">Name</span>
-              <input
-                type="text"
+            <AstryxScope className="min-w-0">
+              <TextInput
+                label="Name"
                 value={goalName}
-                onChange={(e) => setGoalName(e.target.value)}
+                onChange={(v) => setGoalName(v)}
                 placeholder="e.g. $1M net worth"
-                className="mt-1 w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100"
+                width="100%"
               />
-            </label>
+            </AstryxScope>
             <NumField label={`Target (${currency})`} value={Number(goalAmount) || 0} onChange={(v) => setGoalAmount(String(v))} step={1000} />
             <label className="block min-w-0">
               <span className="text-xs font-medium text-zinc-500">Target date</span>
@@ -591,10 +593,15 @@ export function FinancialFreedom({
               />
             </label>
             <div className="flex items-end">
-              <button
-                type="button"
-                disabled={!goalName.trim() || !(Number(goalAmount) > 0) || !goalDate}
+             <AstryxScope>
+              <Button
+                variant="primary"
+                label="Save"
+                icon={<Check size={15} />}
+                isDisabled={!goalName.trim() || !(Number(goalAmount) > 0) || !goalDate}
                 onClick={() => {
+                  // Outcome guard: isDisabled is aria-only.
+                  if (!goalName.trim() || !(Number(goalAmount) > 0) || !goalDate) return;
                   updateGoals([
                     ...goals,
                     { id: newGoalId(), name: goalName.trim(), targetAmount: Number(goalAmount), targetDate: goalDate, createdAt: new Date().toISOString() },
@@ -604,10 +611,8 @@ export function FinancialFreedom({
                   setGoalDate("");
                   setAddingGoal(false);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-sm font-semibold text-white disabled:opacity-40"
-              >
-                <Check size={15} /> Save
-              </button>
+              />
+             </AstryxScope>
             </div>
           </div>
         )}
@@ -649,15 +654,16 @@ export function FinancialFreedom({
                           {onTrack ? "on track" : "behind"} · {projDate.toLocaleDateString("en-US", { month: "short", year: "numeric" })}
                         </span>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => updateGoals(goals.filter((x) => x.id !== g.id))}
-                        className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-                        title="Delete goal"
-                        aria-label={`Delete goal ${g.name}`}
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      <AstryxScope>
+                        <IconButton
+                          variant="ghost"
+                          size="sm"
+                          label={`Delete goal ${g.name}`}
+                          tooltip="Delete goal"
+                          icon={<Trash2 size={14} />}
+                          onClick={() => updateGoals(goals.filter((x) => x.id !== g.id))}
+                        />
+                      </AstryxScope>
                     </div>
                   </div>
                   <div className="mt-2">

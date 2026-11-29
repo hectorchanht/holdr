@@ -2,7 +2,10 @@
 
 import { useMemo, useState } from "react";
 import { ChevronDown } from "lucide-react";
+import { Button } from "@astryxdesign/core";
+
 import type { RouterOutputs } from "~/trpc/react";
+import { AstryxScope } from "~/app/_components/astryx-scope";
 import { useCurrency } from "./currency";
 
 type HoldingRow = RouterOutputs["portfolio"]["summary"]["rows"][number];
@@ -204,19 +207,24 @@ export function AllocationDonut({ rows }: { rows: HoldingRow[] }) {
             ))}
           </ul>
           {legend.length > LEGEND_PREVIEW && (
-            <button
-              type="button"
-              onClick={() => setExpanded((e) => !e)}
-              className="mt-1.5 flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
-            >
-              {expanded
-                ? "Show less"
-                : `Show all ${legend.length} positions`}
-              <ChevronDown
-                size={13}
-                className={`transition-transform ${expanded ? "rotate-180" : ""}`}
+            <AstryxScope className="mt-1.5">
+              <Button
+                variant="ghost"
+                size="sm"
+                label={
+                  expanded
+                    ? "Show less"
+                    : `Show all ${legend.length} positions`
+                }
+                icon={
+                  <ChevronDown
+                    size={13}
+                    className={`transition-transform ${expanded ? "rotate-180" : ""}`}
+                  />
+                }
+                onClick={() => setExpanded((e) => !e)}
               />
-            </button>
+            </AstryxScope>
           )}
         </div>
       </div>

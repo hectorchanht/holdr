@@ -30,6 +30,9 @@ import {
   useTableTools,
   type DataColumn,
 } from "~/app/_components/ui";
+import { Button, IconButton, Switch, TextInput } from "@astryxdesign/core";
+
+import { AstryxScope } from "~/app/_components/astryx-scope";
 
 type SyncResult = RouterOutputs["longbridge"]["sync"];
 type LbPosition = SyncResult["positions"][number];
@@ -84,15 +87,15 @@ function GearMenu({
   const [open, setOpen] = useState(false);
   return (
     <div className="relative shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-label="Longbridge settings"
-        title="Longbridge settings"
-        className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-2 text-zinc-400 hover:text-zinc-200"
-      >
-        <Settings size={16} />
-      </button>
+      <AstryxScope>
+        <IconButton
+          label="Longbridge settings"
+          tooltip="Longbridge settings"
+          variant="secondary"
+          icon={<Settings size={16} />}
+          onClick={() => setOpen((o) => !o)}
+        />
+      </AstryxScope>
       {open && (
         <>
           <div className="fixed inset-0 z-40 cursor-default" onClick={() => setOpen(false)} />
@@ -194,9 +197,6 @@ function ConnectForm({
     appSecret.trim().length > 0 &&
     accessToken.trim().length > 0;
 
-  const inputCls =
-    "mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2 font-mono text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none";
-
   return (
     <div className={card}>
       <h2 className="flex items-center gap-2 text-lg font-bold">
@@ -214,55 +214,48 @@ function ConnectForm({
         guideUrl="https://open.longportapp.com/"
         guideLabel="Longbridge OpenAPI docs"
       />
-      <div className="mt-4 space-y-3">
-        <label className="block">
-          <span className="text-xs uppercase tracking-wide text-zinc-500">App Key</span>
-          <input
-            type="password"
-            value={appKey}
-            onChange={(e) => setAppKey(e.target.value)}
-            placeholder="Paste your App Key"
-            autoComplete="off"
-            className={inputCls}
-          />
-        </label>
-        <label className="block">
-          <span className="text-xs uppercase tracking-wide text-zinc-500">App Secret</span>
-          <input
-            type="password"
-            value={appSecret}
-            onChange={(e) => setAppSecret(e.target.value)}
-            placeholder="Paste your App Secret"
-            autoComplete="off"
-            className={inputCls}
-          />
-        </label>
-        <label className="block">
-          <span className="text-xs uppercase tracking-wide text-zinc-500">Access Token</span>
-          <input
-            type="password"
-            value={accessToken}
-            onChange={(e) => setAccessToken(e.target.value)}
-            placeholder="Paste your Access Token"
-            autoComplete="off"
-            className={inputCls}
-          />
-        </label>
-        <label className="flex cursor-pointer items-center gap-2.5 text-sm text-zinc-300">
-          <input
-            type="checkbox"
-            checked={saveToAccount}
-            onChange={(e) => setSaveToAccount(e.target.checked)}
-            className="h-4 w-4 shrink-0 accent-emerald-600"
-          />
-          Save to my account
-          <span className="text-xs text-zinc-500">
-            (encrypted on the server — uncheck for a one-off sync on this device only)
-          </span>
-        </label>
-        <button
-          disabled={!valid || connecting}
-          onClick={() =>
+      <AstryxScope className="mt-4 space-y-3">
+        <TextInput
+          label="App Key"
+          type="password"
+          value={appKey}
+          onChange={(v) => setAppKey(v)}
+          placeholder="Paste your App Key"
+          autoComplete="off"
+          width="100%"
+        />
+        <TextInput
+          label="App Secret"
+          type="password"
+          value={appSecret}
+          onChange={(v) => setAppSecret(v)}
+          placeholder="Paste your App Secret"
+          autoComplete="off"
+          width="100%"
+        />
+        <TextInput
+          label="Access Token"
+          type="password"
+          value={accessToken}
+          onChange={(v) => setAccessToken(v)}
+          placeholder="Paste your Access Token"
+          autoComplete="off"
+          width="100%"
+        />
+        <Switch
+          label="Save to my account"
+          value={saveToAccount}
+          onChange={(checked) => setSaveToAccount(checked)}
+          description="Encrypted on the server — uncheck for a one-off sync on this device only"
+        />
+        <Button
+          variant="primary"
+          label={connecting ? "Connecting…" : "Connect & sync"}
+          icon={<PlugZap size={16} className={connecting ? "animate-pulse" : ""} />}
+          isDisabled={!valid || connecting}
+          onClick={() => {
+            // Outcome guard: isDisabled is aria-only.
+            if (!valid || connecting) return;
             onConnect(
               {
                 appKey: appKey.trim(),
@@ -270,14 +263,10 @@ function ConnectForm({
                 accessToken: accessToken.trim(),
               },
               saveToAccount,
-            )
-          }
-          className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
-        >
-          <PlugZap size={16} className={connecting ? "animate-pulse" : ""} />
-          {connecting ? "Connecting…" : "Connect & sync"}
-        </button>
-      </div>
+            );
+          }}
+        />
+      </AstryxScope>
     </div>
   );
 }
@@ -554,16 +543,20 @@ export function LongbridgeCard() {
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={() => sync.mutate(creds ?? undefined)}
-            disabled={sync.isPending}
-            aria-label="Sync now"
-            title="Sync now"
-            className="rounded-lg border border-zinc-700 bg-zinc-800 p-2 text-zinc-300 hover:bg-zinc-700 disabled:opacity-40"
-          >
-            <RefreshCw size={16} className={sync.isPending ? "animate-spin" : ""} />
-          </button>
+          <AstryxScope>
+            <IconButton
+              label="Sync now"
+              tooltip="Sync now"
+              variant="secondary"
+              icon={<RefreshCw size={16} className={sync.isPending ? "animate-spin" : ""} />}
+              isDisabled={sync.isPending}
+              onClick={() => {
+                // Outcome guard: isDisabled is aria-only.
+                if (sync.isPending) return;
+                sync.mutate(creds ?? undefined);
+              }}
+            />
+          </AstryxScope>
           <GearMenu
             items={[
               {

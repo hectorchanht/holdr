@@ -9,6 +9,10 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { Button } from "@astryxdesign/core";
+
+import { AstryxScope } from "~/app/_components/astryx-scope";
+
 export interface GuideStep {
   icon: LucideIcon;
   title: string;
@@ -171,18 +175,20 @@ export function SetupGuide({
       </ol>
 
       {steps.length > 1 && (
-        <button
-          type="button"
-          onClick={() => setExpanded((v) => !v)}
-          aria-expanded={expanded}
-          className="mt-1 flex h-11 w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-800 text-sm font-semibold text-zinc-300 hover:bg-zinc-800/60"
-        >
-          <ChevronDown
-            size={16}
-            className={`transition-transform ${expanded ? "rotate-180" : ""}`}
+        <AstryxScope className="mt-1">
+          <Button
+            variant="secondary"
+            width="100%"
+            label={expanded ? "Show fewer steps" : `Show all ${steps.length} steps`}
+            icon={
+              <ChevronDown
+                size={16}
+                className={`transition-transform ${expanded ? "rotate-180" : ""}`}
+              />
+            }
+            onClick={() => setExpanded((v) => !v)}
           />
-          {expanded ? "Show fewer steps" : `Show all ${steps.length} steps`}
-        </button>
+        </AstryxScope>
       )}
 
       <a

@@ -31,6 +31,9 @@ import {
   useTableTools,
   type DataColumn,
 } from "~/app/_components/ui";
+import { Button, IconButton, TextInput } from "@astryxdesign/core";
+
+import { AstryxScope } from "~/app/_components/astryx-scope";
 
 type FutuStatus = RouterOutputs["futu"]["status"];
 type FutuAccount = FutuStatus["accounts"][number];
@@ -169,50 +172,56 @@ function TokenManager() {
             <code className="min-w-0 flex-1 break-all rounded bg-zinc-900 px-2 py-1.5 font-mono text-xs text-zinc-100">
               {fresh.token}
             </code>
-            <button
-              type="button"
-              onClick={copy}
-              aria-label="Copy token"
-              title="Copy token"
-              className="rounded-lg border border-zinc-700 bg-zinc-800 p-2 text-zinc-200 hover:bg-zinc-700"
-            >
-              {copied ? <Check size={16} /> : <Copy size={16} />}
-            </button>
+            <AstryxScope>
+              <IconButton
+                label="Copy token"
+                tooltip="Copy token"
+                variant="secondary"
+                icon={copied ? <Check size={16} /> : <Copy size={16} />}
+                onClick={copy}
+              />
+            </AstryxScope>
           </div>
           <p className="mt-2 text-xs text-amber-300">
             This is the only time you will see it. Paste it into the sync
             script&apos;s <Code>.env</Code> as <Code>HOLDR_SYNC_TOKEN</Code>,
             then dismiss this box.
           </p>
-          <button
-            type="button"
-            onClick={() => setFresh(null)}
-            className="mt-2 text-xs font-semibold text-zinc-400 hover:text-zinc-200"
-          >
-            I&apos;ve saved it — dismiss
-          </button>
+          <AstryxScope className="mt-2">
+            <Button
+              variant="ghost"
+              size="sm"
+              label="I've saved it — dismiss"
+              onClick={() => setFresh(null)}
+            />
+          </AstryxScope>
         </div>
       )}
 
-      <div className="mt-3 flex gap-2">
-        <input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Token name, e.g. MacBook Pro"
-          maxLength={60}
-          autoComplete="off"
-          className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
+      <AstryxScope className="mt-3 flex gap-2">
+        <div className="min-w-0 flex-1">
+          <TextInput
+            label="Token name"
+            isLabelHidden
+            value={name}
+            onChange={(v) => setName(v.slice(0, 60))}
+            placeholder="Token name, e.g. MacBook Pro"
+            autoComplete="off"
+            width="100%"
+          />
+        </div>
+        <Button
+          variant="primary"
+          label="New token"
+          icon={<Plus size={16} />}
+          isDisabled={!name.trim() || createM.isPending}
+          onClick={() => {
+            // Outcome guard: isDisabled is aria-only.
+            if (!name.trim() || createM.isPending) return;
+            createM.mutate({ name: name.trim() });
+          }}
         />
-        <button
-          type="button"
-          disabled={!name.trim() || createM.isPending}
-          onClick={() => createM.mutate({ name: name.trim() })}
-          className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
-        >
-          <Plus size={16} />
-          New token
-        </button>
-      </div>
+      </AstryxScope>
 
       {error && <p className="mt-2 text-xs text-rose-400">{error}</p>}
 
@@ -271,16 +280,20 @@ function TokenRow({
         </p>
       </div>
       {!revoked && (
-        <button
-          type="button"
-          disabled={revoking}
-          onClick={onRevoke}
-          aria-label={`Revoke token ${token.name}`}
-          title="Revoke token"
-          className="rounded-lg border border-zinc-700 bg-zinc-800 p-2 text-zinc-300 hover:bg-zinc-700 disabled:opacity-40"
-        >
-          <Trash2 size={16} />
-        </button>
+        <AstryxScope>
+          <IconButton
+            label={`Revoke token ${token.name}`}
+            tooltip="Revoke token"
+            variant="secondary"
+            icon={<Trash2 size={16} />}
+            isDisabled={revoking}
+            onClick={() => {
+              // Outcome guard: isDisabled is aria-only.
+              if (revoking) return;
+              onRevoke();
+            }}
+          />
+        </AstryxScope>
       )}
     </li>
   );
@@ -516,12 +529,13 @@ export function FutuCard() {
           Sync your 富途牛牛 / moomoo positions via a local sync script —
           read-only, your Futu password never leaves your computer.
         </p>
-        <a
-          href="/login"
-          className="mt-3 inline-block rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500"
-        >
-          Sign in to connect Futu
-        </a>
+        <AstryxScope className="mt-3">
+          <Button
+            variant="primary"
+            label="Sign in to connect Futu"
+            href="/login"
+          />
+        </AstryxScope>
       </div>
     );
   }
@@ -554,19 +568,25 @@ export function FutuCard() {
       <div className="mt-5 border-t border-zinc-800 pt-4">
         <div className="flex items-center justify-between">
           <h3 className="text-sm font-bold text-zinc-200">Synced data</h3>
-          <button
-            type="button"
-            onClick={() => void statusQ.refetch()}
-            disabled={statusQ.isFetching}
-            aria-label="Refresh"
-            title="Refresh"
-            className="rounded-lg border border-zinc-700 bg-zinc-800 p-2 text-zinc-300 hover:bg-zinc-700 disabled:opacity-40"
-          >
-            <RefreshCw
-              size={16}
-              className={statusQ.isFetching ? "animate-spin" : ""}
+          <AstryxScope>
+            <IconButton
+              label="Refresh"
+              tooltip="Refresh"
+              variant="secondary"
+              icon={
+                <RefreshCw
+                  size={16}
+                  className={statusQ.isFetching ? "animate-spin" : ""}
+                />
+              }
+              isDisabled={statusQ.isFetching}
+              onClick={() => {
+                // Outcome guard: isDisabled is aria-only.
+                if (statusQ.isFetching) return;
+                void statusQ.refetch();
+              }}
             />
-          </button>
+          </AstryxScope>
         </div>
 
         {statusQ.isLoading ? (

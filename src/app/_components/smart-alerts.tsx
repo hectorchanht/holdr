@@ -13,7 +13,15 @@ import {
   X,
 } from "lucide-react";
 
+import {
+  Button,
+  IconButton,
+  SegmentedControl,
+  SegmentedControlItem,
+} from "@astryxdesign/core";
+
 import type { RouterOutputs } from "~/trpc/react";
+import { AstryxScope } from "~/app/_components/astryx-scope";
 import { useLocale } from "~/app/_components/locale";
 
 type Summary = RouterOutputs["portfolio"]["summary"];
@@ -261,47 +269,32 @@ export function SmartAlerts({ rows }: { rows: Row[] }) {
             </span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => setShowSettings((s) => !s)}
-          aria-expanded={showSettings}
-          aria-label={`Alert threshold settings: alert at ±${threshold}%`}
-          title="Alert threshold settings"
-          className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-zinc-700 dark:text-zinc-300"
-        >
-          <SlidersHorizontal size={13} />
-          ±{threshold}%
-        </button>
+        <AstryxScope>
+          <Button
+            variant="ghost"
+            size="sm"
+            icon={<SlidersHorizontal size={13} />}
+            label={`±${threshold}%`}
+            tooltip="Alert threshold settings"
+            onClick={() => setShowSettings((s) => !s)}
+          />
+        </AstryxScope>
       </div>
 
       {alerts.length > 1 && (
-        <div
-          className="mb-2 flex items-center gap-1"
-          role="group"
-          aria-label="Sort alerts"
-        >
+        <div className="mb-2 flex items-center gap-1">
           <ArrowUpDown size={13} className="mr-1 shrink-0 text-zinc-500" aria-hidden />
-          {(
-            [
-              { mode: "severity", label: "Severity" },
-              { mode: "kind", label: "Type" },
-              { mode: "symbol", label: "Symbol" },
-            ] as const
-          ).map(({ mode, label }) => (
-            <button
-              key={mode}
-              type="button"
-              onClick={() => changeSortMode(mode)}
-              aria-pressed={sortMode === mode}
-              className={`min-h-[44px] rounded-lg px-3 text-xs font-semibold ${
-                sortMode === mode
-                  ? "bg-zinc-700 text-zinc-100"
-                  : "text-zinc-500 hover:bg-zinc-800 hover:text-zinc-300"
-              }`}
+          <AstryxScope>
+            <SegmentedControl
+              label="Sort alerts"
+              value={sortMode}
+              onChange={(v) => changeSortMode(v as AlertSortMode)}
             >
-              {label}
-            </button>
-          ))}
+              <SegmentedControlItem value="severity" label="Severity" />
+              <SegmentedControlItem value="kind" label="Type" />
+              <SegmentedControlItem value="symbol" label="Symbol" />
+            </SegmentedControl>
+          </AstryxScope>
         </div>
       )}
 
@@ -370,57 +363,61 @@ export function SmartAlerts({ rows }: { rows: Row[] }) {
                       <p className="truncate text-xs text-zinc-500">{a.name}</p>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setExpanded(isOpen ? null : a.id)}
-                    aria-label={isOpen ? "Collapse" : "Expand"}
-                    className="rounded-lg p-1 text-zinc-500 hover:bg-zinc-200 dark:bg-zinc-800 hover:text-zinc-700 dark:text-zinc-300"
-                  >
-                    <ChevronDown
-                      size={16}
-                      className={`transition-transform ${isOpen ? "rotate-180" : ""}`}
+                  <AstryxScope className="flex items-center gap-1">
+                    <IconButton
+                      variant="ghost"
+                      size="sm"
+                      label={isOpen ? "Collapse" : "Expand"}
+                      icon={
+                        <ChevronDown
+                          size={16}
+                          className={`transition-transform ${isOpen ? "rotate-180" : ""}`}
+                        />
+                      }
+                      onClick={() => setExpanded(isOpen ? null : a.id)}
                     />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => dismiss(a.id)}
-                    aria-label="Dismiss"
-                    className="rounded-lg p-1 text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-800 hover:text-zinc-700 dark:text-zinc-300"
-                  >
-                    <X size={14} />
-                  </button>
+                    <IconButton
+                      variant="ghost"
+                      size="sm"
+                      label="Dismiss"
+                      icon={<X size={14} />}
+                      onClick={() => dismiss(a.id)}
+                    />
+                  </AstryxScope>
                 </div>
                 {isOpen && (
                   <div className="mt-2 border-t border-zinc-200 dark:border-zinc-800/60 pt-2">
                     <p className="text-sm text-zinc-600 dark:text-zinc-400">{a.detail}</p>
-                    <button
-                      type="button"
-                      onClick={() => askAi(a.aiQuestion)}
-                      aria-label="Ask AI about this alert"
-                      title="Ask AI about this alert"
-                      className="mt-2 inline-flex items-center rounded-lg border border-sky-800 bg-sky-950/40 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-900/40"
-                    >
-                      <Sparkles size={13} />
-                    </button>
+                    <AstryxScope className="mt-2">
+                      <IconButton
+                        variant="secondary"
+                        size="sm"
+                        label="Ask AI about this alert"
+                        tooltip="Ask AI about this alert"
+                        icon={<Sparkles size={13} />}
+                        onClick={() => askAi(a.aiQuestion)}
+                      />
+                    </AstryxScope>
                   </div>
                 )}
               </div>
             );
           })}
           {alerts.length > MAX_VISIBLE && (
-            <button
-              type="button"
-              onClick={() => setShowAll((s) => !s)}
-              aria-label={showAll ? "Show fewer alerts" : `Show all ${alerts.length} alerts`}
-              title={showAll ? "Show fewer alerts" : `Show all ${alerts.length} alerts`}
-              aria-expanded={showAll}
-              className="flex w-full items-center justify-center gap-1 rounded-xl border border-zinc-300 dark:border-zinc-700/60 px-3 py-2 text-xs font-medium text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"
-            >
-              <ChevronDown
-                size={13}
-                className={`transition-transform ${showAll ? "rotate-180" : ""}`}
+            <AstryxScope>
+              <IconButton
+                variant="secondary"
+                label={showAll ? "Show fewer alerts" : `Show all ${alerts.length} alerts`}
+                tooltip={showAll ? "Show fewer alerts" : `Show all ${alerts.length} alerts`}
+                icon={
+                  <ChevronDown
+                    size={13}
+                    className={`transition-transform ${showAll ? "rotate-180" : ""}`}
+                  />
+                }
+                onClick={() => setShowAll((s) => !s)}
               />
-            </button>
+            </AstryxScope>
           )}
         </div>
       )}

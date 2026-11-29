@@ -13,7 +13,10 @@ import {
   writeStoredLicenseKey,
   writeSupporter,
 } from "~/lib/sponsored";
+import { Button, IconButton, Switch, TextInput } from "@astryxdesign/core";
+
 import { track } from "~/lib/posthog";
+import { AstryxScope } from "~/app/_components/astryx-scope";
 
 type Status = "idle" | "verifying" | "error";
 
@@ -95,7 +98,8 @@ export function SponsoredVerify() {
   };
 
   const verify = async () => {
-    if (status === "verifying") return;
+    // Outcome guard: isDisabled is aria-only.
+    if (status === "verifying" || key.trim().length === 0) return;
     setStatus("verifying");
     try {
       const res = await fetch("/api/verify-tip", {
@@ -143,30 +147,13 @@ export function SponsoredVerify() {
             </span>
             <span>thanks for tipping!</span>
           </p>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={hideStrip}
-            aria-label="Hide sponsored strip"
-            onClick={() => toggleHideStrip(!hideStrip)}
-            className="mt-2 flex items-center gap-2"
-          >
-            <span
-              aria-hidden="true"
-              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
-                hideStrip ? "bg-zinc-800 dark:bg-zinc-100" : "bg-zinc-300 dark:bg-zinc-600"
-              }`}
-            >
-              <span
-                className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-                  hideStrip ? "translate-x-4" : "translate-x-0.5"
-                }`}
-              />
-            </span>
-            <span className="text-sm text-zinc-800 dark:text-zinc-200">
-              Hide sponsored strip
-            </span>
-          </button>
+          <AstryxScope className="mt-2">
+            <Switch
+              label="Hide sponsored strip"
+              value={hideStrip}
+              onChange={(checked) => toggleHideStrip(checked)}
+            />
+          </AstryxScope>
           <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
             Supporters can hide the strip anytime.
           </p>
@@ -180,49 +167,48 @@ export function SponsoredVerify() {
       <div className="mt-2 text-xs font-medium text-zinc-600 dark:text-zinc-400">
         Your license key
       </div>
-      <div className="mt-1 flex gap-1.5">
-        <input
-          type="text"
-          value={key}
-          onChange={(e) => {
-            setKey(e.target.value);
-            if (status === "error") setStatus("idle");
+      <AstryxScope className="mt-1 flex gap-1.5">
+        <div className="min-w-0 flex-1">
+          <TextInput
+            label="License key"
+            isLabelHidden
+            value={key}
+            onChange={(v) => {
+              setKey(v);
+              if (status === "error") setStatus("idle");
+            }}
+            onEnter={() => void verify()}
+            placeholder="License key"
+            autoComplete="off"
+            isDisabled={status === "verifying"}
+            width="100%"
+          />
+        </div>
+        <IconButton
+          variant="secondary"
+          label="Copy license key"
+          tooltip={copied ? "Copied" : "Copy license key"}
+          icon={copied ? <Check size={14} /> : <Copy size={14} />}
+          isDisabled={!key}
+          onClick={() => {
+            // Outcome guard: isDisabled is aria-only.
+            if (!key) return;
+            void copyKey();
           }}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === "Enter") void verify();
-          }}
-          placeholder="License key"
-          autoComplete="off"
-          spellCheck={false}
-          disabled={status === "verifying"}
-          aria-label="License key"
-          className="min-w-0 flex-1 rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-sm text-zinc-900 placeholder:text-zinc-400 dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
         />
-        <button
-          type="button"
-          onClick={() => void copyKey()}
-          disabled={!key}
-          title={copied ? "Copied" : "Copy license key"}
-          aria-label="Copy license key"
-          className="flex shrink-0 items-center gap-1 rounded-lg border border-zinc-300 px-2.5 py-1.5 text-sm text-zinc-700 disabled:opacity-40 dark:border-zinc-600 dark:text-zinc-300"
-        >
-          {copied ? <Check size={14} /> : <Copy size={14} />}
-          <span className="sr-only" aria-live="polite">
-            {copied ? "Copied" : ""}
-          </span>
-        </button>
+        <span className="sr-only" aria-live="polite">
+          {copied ? "Copied" : ""}
+        </span>
         {!supporter && (
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            label={status === "verifying" ? "…" : "Verify"}
+            isDisabled={status === "verifying" || key.trim().length === 0}
+            isLoading={status === "verifying"}
             onClick={() => void verify()}
-            disabled={status === "verifying" || key.trim().length === 0}
-            className="shrink-0 rounded-lg bg-zinc-800 px-3 py-1.5 text-sm font-medium text-white disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900"
-          >
-            {status === "verifying" ? "…" : "Verify"}
-          </button>
+          />
         )}
-      </div>
+      </AstryxScope>
       {status === "error" && (
         <p className="mt-1.5 text-xs text-red-600 dark:text-red-400">
           That key didn&apos;t verify — check the license key in your Gumroad

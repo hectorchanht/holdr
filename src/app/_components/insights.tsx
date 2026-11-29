@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw, Sparkles } from "lucide-react";
 
+import { IconButton, Selector } from "@astryxdesign/core";
+
 import { api, type RouterOutputs } from "~/trpc/react";
+import { AstryxScope } from "~/app/_components/astryx-scope";
 import { localeShort, useLocale } from "~/app/_components/locale";
 
 type Summary = RouterOutputs["portfolio"]["summary"];
@@ -257,30 +260,31 @@ export function AiInsights({
                 : ""}{" "}
               · {cached ? timeAgo(cached.at) : "just now"}
             </p>
-            <div className="flex items-center gap-2">
-              <select
+            <AstryxScope className="flex items-center gap-2">
+              <Selector
+                label="Language for this section"
+                isLabelHidden
+                options={[
+                  { value: "en", label: "EN" },
+                  { value: "zh-Hant", label: "繁" },
+                  { value: "zh-Hans", label: "简" },
+                ]}
                 value={locale}
-                onChange={(e) => {
-                  const v = e.target.value as "en" | "zh-Hant" | "zh-Hans";
-                  setLocaleOverride(v === globalAiLocale ? null : v);
+                onChange={(v) => {
+                  const val = v as "en" | "zh-Hant" | "zh-Hans";
+                  setLocaleOverride(val === globalAiLocale ? null : val);
                   setCached(null);
                 }}
-                title="Language for this section"
-                className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-2 py-1 text-xs text-zinc-700 dark:text-zinc-300 focus:border-violet-600 focus:outline-none"
-              >
-                <option value="en">EN</option>
-                <option value="zh-Hant">繁</option>
-                <option value="zh-Hans">简</option>
-              </select>
-              <button
+              />
+              <IconButton
+                variant="secondary"
+                size="sm"
+                label="Regenerate insights"
+                tooltip="Regenerate insights"
+                icon={<RefreshCw size={13} />}
                 onClick={regenerate}
-                aria-label="Regenerate insights"
-                title="Regenerate insights"
-                className="rounded-lg border border-zinc-300 dark:border-zinc-700 px-2.5 py-1 text-xs text-zinc-700 dark:text-zinc-300 hover:border-zinc-500 hover:text-zinc-900 dark:text-zinc-100"
-              >
-                <RefreshCw size={13} className="inline" />
-              </button>
-            </div>
+              />
+            </AstryxScope>
           </div>
         </>
       ) : phase === "waiting" ? (
@@ -334,14 +338,16 @@ export function AiInsights({
               ? "AI insights need the Cloudflare AI binding — live in production after the next deploy."
               : "Couldn't generate insights right now."}
           </p>
-          <button
-            onClick={regenerate}
-            aria-label="Retry insights"
-            title="Retry insights"
-            className="shrink-0 rounded-lg border border-zinc-300 dark:border-zinc-700 px-2.5 py-1 text-xs text-zinc-700 dark:text-zinc-300 hover:border-zinc-500"
-          >
-            <RefreshCw size={13} className="inline" />
-          </button>
+          <AstryxScope className="shrink-0">
+            <IconButton
+              variant="secondary"
+              size="sm"
+              label="Retry insights"
+              tooltip="Retry insights"
+              icon={<RefreshCw size={13} />}
+              onClick={regenerate}
+            />
+          </AstryxScope>
         </div>
       ) : rows.length === 0 ? (
         <p className="text-sm text-zinc-500">

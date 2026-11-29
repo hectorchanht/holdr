@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, BellOff } from "lucide-react";
+import { Switch } from "@astryxdesign/core";
 
 import { api } from "~/trpc/react";
+import { AstryxScope } from "~/app/_components/astryx-scope";
 
 function urlBase64ToUint8Array(base64: string): Uint8Array {
   const padding = "=".repeat((4 - (base64.length % 4)) % 4);
@@ -78,16 +79,17 @@ export function PushToggle() {
   };
 
   return (
-    <button
-      type="button"
-      onClick={subscribed ? disable : enable}
-      disabled={busy || !vapidQuery.data}
-      className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700 disabled:opacity-50"
-      title={subscribed ? "Disable push notifications" : "Enable push notifications"}
-      aria-label={busy ? "Push notifications: working" : subscribed ? "Push notifications: on" : "Push notifications: off"}
-      aria-pressed={subscribed}
-    >
-      {subscribed ? <BellOff size={15} /> : <Bell size={15} />}
-    </button>
+    <AstryxScope>
+      <Switch
+        label={busy ? "Push notifications: working" : "Push notifications"}
+        value={subscribed}
+        isDisabled={busy || !vapidQuery.data}
+        onChange={(checked) => {
+          // Outcome guard: isDisabled is aria-only.
+          if (busy || !vapidQuery.data) return;
+          void (checked ? enable() : disable());
+        }}
+      />
+    </AstryxScope>
   );
 }

@@ -104,8 +104,34 @@ const worker = openNextWorker as unknown as {
   ) => Promise<Response>;
 };
 
+/**
+ * Hashed Next.js assets are content-addressed, so they can be cached
+ * forever — but the assets binding serves them `max-age=0,
+ * must-revalidate`, which made every repeat visit revalidate the whole
+ * JS/CSS closure. Stamp immutable caching on 200s under /_next/static/
+ * (fleet step 8; the same win PennyVest banked via _headers on Pages,
+ * done here at the worker because Workers Assets has no _headers).
+ */
+async function fetchWithAssetCaching(
+  request: Request,
+  env: CloudflareEnv,
+  ctx: ExecutionContext,
+): Promise<Response> {
+  const res = await worker.fetch(request, env, ctx);
+  const { pathname } = new URL(request.url);
+  if (pathname.startsWith("/_next/static/") && res.status === 200) {
+    const next = new Response(res.body, res);
+    next.headers.set(
+      "Cache-Control",
+      "public, max-age=31536000, immutable",
+    );
+    return next;
+  }
+  return res;
+}
+
 export default {
-  fetch: worker.fetch,
+  fetch: fetchWithAssetCaching,
   async scheduled(
     _event: ScheduledEvent,
     env: CloudflareEnv,

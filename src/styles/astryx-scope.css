@@ -1,0 +1,81 @@
+/*
+ * Astryx scope wiring for Holdr (fleet optimization wave, step 8).
+ *
+ * Scoping rule (pilot lesson): [data-astryx-theme="dawn"] wraps CONTROL
+ * SUBTREES ONLY (a form, a toolbar cluster, a lone CTA) — never whole
+ * panels — because the Dawn theme's @layer reset restyles h1–h6/p/
+ * small/code/hr inside the scope. Headings and prose stay the app's own.
+ *
+ * Mode: Holdr is dark-only (ThemeProvider pins the `dark` class; light
+ * mode was retired because broker surfaces are dark-built), so scopes
+ * are unconditionally color-scheme: dark and the theme's light-dark()
+ * tokens always resolve to their dark values.
+ */
+.astryx-scope {
+  color-scheme: dark;
+
+  /* §8 accent family → Holdr brand emerald (#059669). On-accent is the
+     white the app's own emerald-600 buttons have always carried;
+     text/icon accent is emerald-400 (#34d399) — the app's readable
+     emerald on zinc-950. Accent-muted is emerald-500 at 16%. */
+  --color-accent: #059669;
+  --color-on-accent: #ffffff;
+  --color-text-accent: #34d399;
+  --color-icon-accent: #34d399;
+  --color-accent-muted: rgb(16 185 129 / 0.16);
+
+  /* Surfaces / text / border → the app's zinc system (dark values —
+     the only mode Holdr ships). Card mirrors the app's zinc-900/60
+     cards over the zinc-950 body; popover stays solid zinc-900. */
+  --color-background-body: #09090b;
+  --color-background-surface: #18181b;
+  --color-background-card: rgb(24 24 27 / 0.6);
+  --color-background-popover: #18181b;
+  --color-background-muted: #27272a;
+  --color-text-primary: #f4f4f5;
+  --color-text-secondary: #a1a1aa;
+  --color-text-disabled: #71717a;
+  --color-border: #3f3f46;
+
+  /* Type → the app's Geist stack (the --font-geist-sans variable lives
+     on <html> via the root layout), keeping the Dawn CJK fallbacks. */
+  --font-family-body: var(--font-geist-sans), "Noto Sans TC", "PingFang TC",
+    "PingFang HK", "Microsoft JhengHei", system-ui, sans-serif;
+  --font-family-heading: var(--font-geist-sans), "Noto Sans TC", "PingFang TC",
+    "PingFang HK", "Microsoft JhengHei", system-ui, sans-serif;
+}
+
+/*
+ * Preflight shield — the Tailwind v3 half of the pilot's layer lesson
+ * (RealUFO step 2 recipe, inherited verbatim in effect).
+ *
+ * Holdr is Tailwind v3, whose preflight is UNLAYERED — and unlayered
+ * rules beat ALL layered rules regardless of specificity or order, so
+ * the preflight's `padding: 0`, `background: transparent`, `color:
+ * inherit` and the `*` border reset would silently eat every Astryx
+ * control's paint. Layering the preflight is not available in v3 (the
+ * PostCSS plugin silently drops a @tailwind directive nested inside
+ * @layer), so the contested properties are handed back to the layered
+ * cascade with revert-layer, inside Astryx scopes only. The property
+ * list is exactly what preflight sets on form controls / all elements;
+ * layout properties the app itself sets on Astryx elements through
+ * utility classes (width, height, flex, min-width, margins) are
+ * deliberately NOT listed, so app overrides keep working. Native
+ * surfaces are untouched: outside a scope, nothing changes.
+ */
+[data-astryx-theme] :is(button, input, select, textarea),
+[data-astryx-theme] [class*="astryx-"] {
+  background-color: revert-layer;
+  background-image: revert-layer;
+  border-width: revert-layer;
+  border-style: revert-layer;
+  border-color: revert-layer;
+  padding: revert-layer;
+  color: revert-layer;
+  font-family: revert-layer;
+  font-size: revert-layer;
+  font-weight: revert-layer;
+  line-height: revert-layer;
+  letter-spacing: revert-layer;
+  cursor: revert-layer;
+}

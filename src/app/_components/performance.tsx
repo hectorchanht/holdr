@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core";
+
 import { api } from "~/trpc/react";
+import { AstryxScope } from "~/app/_components/astryx-scope";
 import { useCurrency } from "~/app/_components/currency";
 import { StatCard } from "~/app/_components/ui";
 import { EquityChart } from "~/app/_components/equity-chart";
@@ -126,40 +129,40 @@ export function PerformanceSection({
   return (
     <div className="rounded-xl border border-zinc-200 bg-white/60 p-4 dark:border-zinc-800 dark:bg-zinc-900/60 sm:p-5">
       <div className="mb-3 space-y-2">
-        <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-          {VIEWS.map((t) => (
-            <button
-              key={t.key}
-              type="button"
-              onClick={() => setView(t.key)}
-              aria-pressed={view === t.key}
-              className={`min-h-[44px] shrink-0 rounded-full border px-4 text-sm font-semibold ${
-                view === t.key
-                  ? "border-zinc-400 bg-zinc-700 text-white"
-                  : "border-zinc-700 bg-transparent text-zinc-400 hover:border-zinc-500 hover:text-zinc-200"
-              }`}
+        <div className="-mx-1 overflow-x-auto px-1 pb-1">
+          <AstryxScope>
+            <SegmentedControl
+              label="Performance view"
+              value={view}
+              onChange={(v) => setView(v as ViewKey)}
             >
-              {t.label}
-            </button>
-          ))}
+              {VIEWS.map((t) => (
+                <SegmentedControlItem
+                  key={t.key}
+                  value={t.key}
+                  label={t.label}
+                />
+              ))}
+            </SegmentedControl>
+          </AstryxScope>
         </div>
         {view !== "monthly" && (
-          <div className="flex overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-700">
-            {RANGES.map((r) => (
-              <button
-                key={r.label}
-                type="button"
-                onClick={() => setRange(r.days)}
-                className={`min-h-[44px] flex-1 px-3 text-xs font-semibold ${
-                  range === r.days
-                    ? "bg-zinc-600 text-white"
-                    : "bg-white text-zinc-600 hover:bg-zinc-100 dark:bg-zinc-800 dark:text-zinc-400 dark:hover:bg-zinc-700"
-                }`}
-              >
-                {r.label}
-              </button>
-            ))}
-          </div>
+          <AstryxScope>
+            <SegmentedControl
+              label="Performance range"
+              layout="fill"
+              value={String(range)}
+              onChange={(v) => setRange(Number(v))}
+            >
+              {RANGES.map((r) => (
+                <SegmentedControlItem
+                  key={r.label}
+                  value={String(r.days)}
+                  label={r.label}
+                />
+              ))}
+            </SegmentedControl>
+          </AstryxScope>
         )}
       </div>
       {isLoading ? (

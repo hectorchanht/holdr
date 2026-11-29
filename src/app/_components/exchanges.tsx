@@ -35,6 +35,9 @@ import {
   SetupGuide,
   type GuideStep,
 } from "~/app/_components/setup-guide";
+import { Button, IconButton, Selector, Switch, TextInput } from "@astryxdesign/core";
+
+import { AstryxScope } from "~/app/_components/astryx-scope";
 
 type ExchangeName = "coinbase" | "binance" | "kraken";
 type SyncResult = RouterOutputs["exchanges"]["sync"];
@@ -335,15 +338,15 @@ function GearMenu({
   const [open, setOpen] = useState(false);
   return (
     <div className="relative shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-label={label}
-        title={label}
-        className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-2 text-zinc-400 hover:text-zinc-200"
-      >
-        <Settings size={16} />
-      </button>
+      <AstryxScope>
+        <IconButton
+          label={label}
+          tooltip={label}
+          variant="secondary"
+          icon={<Settings size={16} />}
+          onClick={() => setOpen((o) => !o)}
+        />
+      </AstryxScope>
       {open && (
         <>
           <div className="fixed inset-0 z-40 cursor-default" onClick={() => setOpen(false)} />
@@ -1039,70 +1042,60 @@ function ExchangeCard({
                   : "Kraken support: generating an API key"
             }
           />
-          <div className="mt-4 space-y-3">
-            <label className="block">
-              <span className="text-xs uppercase tracking-wide text-zinc-500">API key</span>
-              <input
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="Paste your API key"
-                autoComplete="off"
-                className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
-              />
-            </label>
-            <label className="block">
-              <span className="text-xs uppercase tracking-wide text-zinc-500">API secret</span>
-              <input
-                type="password"
-                value={apiSecret}
-                onChange={(e) => setApiSecret(e.target.value)}
-                placeholder="Paste your API secret"
-                autoComplete="off"
-                className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
-              />
-            </label>
+          <AstryxScope className="mt-4 space-y-3">
+            <TextInput
+              label="API key"
+              type="password"
+              value={apiKey}
+              onChange={(v) => setApiKey(v)}
+              placeholder="Paste your API key"
+              autoComplete="off"
+              width="100%"
+            />
+            <TextInput
+              label="API secret"
+              type="password"
+              value={apiSecret}
+              onChange={(v) => setApiSecret(v)}
+              placeholder="Paste your API secret"
+              autoComplete="off"
+              width="100%"
+            />
             {session?.user && (
-              <label className="flex cursor-pointer items-start gap-2.5 text-sm text-zinc-200">
-                <input
-                  type="checkbox"
-                  checked={storeOnline}
-                  onChange={(e) => setStoreOnline(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-500"
-                />
-                <span>
-                  Save to my account
-                  <span className="block text-xs text-zinc-500">
-                    Syncs this connection across my logged-in devices. Uncheck
-                    to keep the key in this browser only.
-                  </span>
-                </span>
-              </label>
+              <Switch
+                label="Save to my account"
+                value={storeOnline}
+                onChange={(checked) => setStoreOnline(checked)}
+                description="Syncs this connection across my logged-in devices. Uncheck to keep the key in this browser only."
+              />
             )}
             <div className="flex flex-wrap gap-2">
-              <button
-                disabled={!valid || busy}
-                onClick={() =>
-                  isBinance
-                    ? void connectBinanceBrowser(apiKey.trim(), apiSecret.trim())
-                    : sync.mutate({ exchange, apiKey: apiKey.trim(), apiSecret: apiSecret.trim() })
-                }
-                className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
-              >
-                {busy ? "Syncing…" : "Connect & sync"}
-              </button>
+              <Button
+                variant="primary"
+                label={busy ? "Syncing…" : "Connect & sync"}
+                isDisabled={!valid || busy}
+                onClick={() => {
+                  // Outcome guard: isDisabled is aria-only.
+                  if (!valid || busy) return;
+                  if (isBinance) {
+                    void connectBinanceBrowser(apiKey.trim(), apiSecret.trim());
+                  } else {
+                    sync.mutate({ exchange, apiKey: apiKey.trim(), apiSecret: apiSecret.trim() });
+                  }
+                }}
+              />
               {!isBinance && session?.user && data && !saveCreds.isPending && (
-                <button
+                <Button
+                  variant="secondary"
+                  label="Save to my account"
+                  icon={<Save size={15} />}
                   onClick={() =>
                     saveCreds.mutate({ exchange, apiKey: apiKey.trim(), apiSecret: apiSecret.trim() })
                   }
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-800 px-4 py-2 text-sm font-semibold text-zinc-200 hover:bg-zinc-700"
-                >
-                  <Save size={15} /> Save to my account
-                </button>
+                />
               )}
             </div>
-          </div>
+          </AstryxScope>
           {isBinance ? (
             <>
               <p className="mt-3 text-xs text-zinc-500">
@@ -1245,33 +1238,18 @@ export function ExchangeCards({
 
   return (
     <div>
-      <label
-        htmlFor="crypto-platform-select"
-        className="mb-1 block text-xs font-semibold uppercase tracking-wide text-zinc-500"
-      >
-        Platform
-      </label>
-      <div className="relative">
-        <select
-          id="crypto-platform-select"
+      <AstryxScope>
+        <Selector
+          label="Platform"
+          options={EXCHANGE_IDS.map((e) => ({
+            value: e,
+            label: `${EXCHANGE_META[e].title}${connected[e] ? " \u25cf" : ""}`,
+          }))}
           value={selected}
-          onChange={(e) => choose(e.target.value as ExchangeName)}
-          aria-label="Select crypto platform"
-          className="w-full appearance-none rounded-lg border border-zinc-700 bg-zinc-800 py-3 pl-3 pr-10 text-sm font-semibold text-zinc-100 focus:border-zinc-500 focus:outline-none"
-          style={{ minHeight: 44 }}
-        >
-          {EXCHANGE_IDS.map((e) => (
-            <option key={e} value={e}>
-              {EXCHANGE_META[e].title}
-              {connected[e] ? " \u25cf" : ""}
-            </option>
-          ))}
-        </select>
-        <ChevronDown
-          size={16}
-          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400"
+          onChange={(v) => choose(v as ExchangeName)}
+          width="100%"
         />
-      </div>
+      </AstryxScope>
       <div className="mt-3" key={selected}>
         <ExchangeCard
           exchange={selected}

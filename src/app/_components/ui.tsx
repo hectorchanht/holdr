@@ -21,10 +21,12 @@ import {
   ChevronLeft,
   ChevronRight,
   Info,
-  ListFilter,
   Search,
   X,
 } from "lucide-react";
+import { Button, IconButton, Selector, TextInput } from "@astryxdesign/core";
+
+import { AstryxScope } from "~/app/_components/astryx-scope";
 
 /**
  * Small ⓘ that explains a section. Hover/focus shows it on desktop,
@@ -630,71 +632,54 @@ export function TableToolbar<T>({
 
   if (filterCols.length === 0 && !searchPlaceholder) return null;
 
-  const inputCls =
-    "w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 py-1.5 pl-8 pr-8 text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-500 outline-none focus:border-zinc-500";
-  const selectCls =
-    "min-h-[36px] max-w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 px-2 py-1.5 text-xs font-medium text-zinc-700 dark:text-zinc-300 outline-none focus:border-zinc-500";
-
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <div className="relative min-w-0 flex-1 basis-44">
-        <Search
-          size={14}
-          className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500"
-        />
-        <input
+    <AstryxScope className="flex flex-wrap items-center gap-2">
+      <div className="min-w-0 flex-1 basis-44">
+        <TextInput
+          type="search"
+          label={searchPlaceholder}
+          isLabelHidden
+          hasClear
+          startIcon={<Search size={14} />}
           value={tools.search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(v) => setSearch(v)}
           placeholder={searchPlaceholder}
-          aria-label={searchPlaceholder}
-          className={inputCls}
+          width="100%"
         />
-        {tools.search !== "" && (
-          <button
-            type="button"
-            onClick={() => setSearch("")}
-            aria-label="Clear search"
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-1 text-zinc-500 hover:text-zinc-200"
-          >
-            <X size={14} />
-          </button>
-        )}
       </div>
       {filterCols.map((c) => (
-        <label key={c.key} className="inline-flex min-w-0 items-center gap-1.5">
-          <ListFilter size={13} className="shrink-0 text-zinc-500" aria-hidden />
-          <select
-            value={tools.filters[c.key] ?? ""}
-            onChange={(e) => setFilter(c.key, e.target.value)}
-            aria-label={`Filter by ${filterLabelFor(c)}`}
-            className={selectCls}
-          >
-            <option value="">All {filterLabelFor(c)}</option>
-            {(options[c.key] ?? []).map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label} ({o.count})
-              </option>
-            ))}
-          </select>
-        </label>
+        <Selector
+          key={c.key}
+          label={`Filter by ${filterLabelFor(c)}`}
+          isLabelHidden
+          options={[
+            { value: "", label: `All ${filterLabelFor(c)}` },
+            ...(options[c.key] ?? []).map((o) => ({
+              value: o.value,
+              label: `${o.label} (${o.count})`,
+            })),
+          ]}
+          value={tools.filters[c.key] ?? ""}
+          onChange={(v) => setFilter(c.key, v)}
+        />
       ))}
       {tools.hasActive && (
         <span className="inline-flex items-center gap-2 text-xs text-zinc-500">
           <span className="tabular-nums">
             {matchCount} of {rows.length}
           </span>
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="sm"
+            isIconOnly
+            icon={<X size={12} />}
+            label="Clear search and filters"
+            tooltip="Clear search and filters"
             onClick={clear}
-            aria-label="Clear search and filters"
-            title="Clear search and filters"
-            className="inline-flex items-center gap-1 rounded-lg border border-zinc-300 dark:border-zinc-700 px-2 py-1.5 font-medium text-zinc-600 dark:text-zinc-300 hover:bg-zinc-700"
-          >
-            <X size={12} />
-          </button>
+          />
         </span>
       )}
-    </div>
+    </AstryxScope>
   );
 }
 
@@ -729,33 +714,32 @@ export function Pagination({
   onPage: (page: number) => void;
 }) {
   if (pageCount <= 1) return null;
-  const btn =
-    "rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 p-1.5 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-700 disabled:opacity-40";
   return (
     <div className="flex items-center justify-between border-t border-zinc-200 dark:border-zinc-800/60 px-3 py-2">
       <span className="text-xs tabular-nums text-zinc-500">
         Page {page + 1} of {pageCount}
       </span>
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          onClick={() => onPage(page - 1)}
-          disabled={page === 0}
-          aria-label="Previous page"
-          className={btn}
-        >
-          <ChevronLeft size={16} />
-        </button>
-        <button
-          type="button"
-          onClick={() => onPage(page + 1)}
-          disabled={page === pageCount - 1}
-          aria-label="Next page"
-          className={btn}
-        >
-          <ChevronRight size={16} />
-        </button>
-      </div>
+      <AstryxScope className="flex items-center gap-1.5">
+        <IconButton
+          variant="secondary"
+          label="Previous page"
+          icon={<ChevronLeft size={16} />}
+          isDisabled={page === 0}
+          onClick={() => {
+            // Outcome guard: isDisabled is aria-only.
+            if (page > 0) onPage(page - 1);
+          }}
+        />
+        <IconButton
+          variant="secondary"
+          label="Next page"
+          icon={<ChevronRight size={16} />}
+          isDisabled={page === pageCount - 1}
+          onClick={() => {
+            if (page < pageCount - 1) onPage(page + 1);
+          }}
+        />
+      </AstryxScope>
     </div>
   );
 }

@@ -3,11 +3,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { signIn } from "next-auth/react";
+import { Button, TextInput } from "@astryxdesign/core";
 
 import { api } from "~/trpc/react";
-
-const inputCls =
-  "w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-500 outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500";
+import { AstryxScope } from "~/app/_components/astryx-scope";
 
 /**
  * Magic-link sign-in. Optional: the whole app works without logging in.
@@ -33,6 +32,9 @@ export default function LoginPage() {
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Outcome guard: Astryx's isDisabled is aria-only, so the gate the
+    // native `disabled` attribute used to enforce lives here instead.
+    if (state === "sending" || configured === false) return;
     const addr = email.trim();
     if (!/^\S+@\S+\.\S+$/.test(addr)) {
       setErrorMsg("Enter a valid email address.");
@@ -97,6 +99,9 @@ export default function LoginPage() {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
+                // Outcome guard (aria-only isDisabled — see submit()).
+                if (codeState === "checking" || code.trim().length !== 6)
+                  return;
                 setCodeState("checking");
                 setCodeMsg("");
                 try {
@@ -127,29 +132,28 @@ export default function LoginPage() {
               }}
               className="space-y-3"
             >
-              <label className="block">
-                <span className="text-xs uppercase tracking-wide text-zinc-500">
-                  6-digit code from the email
-                </span>
-                <input
-                  type="text"
+              <AstryxScope className="space-y-3">
+                <TextInput
+                  label="6-digit code from the email"
                   inputMode="numeric"
                   autoComplete="one-time-code"
-                  maxLength={6}
-                  required
                   value={code}
-                  onChange={(e) => setCode(e.target.value)}
+                  onChange={(v) => setCode(v.slice(0, 6))}
                   placeholder="123456"
-                  className={`${inputCls} mt-1 tracking-[0.3em]`}
+                  width="100%"
                 />
-              </label>
-              <button
-                type="submit"
-                disabled={codeState === "checking" || code.trim().length !== 6}
-                className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-              >
-                {codeState === "checking" ? "Checking…" : "Sign in with code"}
-              </button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  width="100%"
+                  isDisabled={
+                    codeState === "checking" || code.trim().length !== 6
+                  }
+                  label={
+                    codeState === "checking" ? "Checking…" : "Sign in with code"
+                  }
+                />
+              </AstryxScope>
               {codeState === "error" && codeMsg && (
                 <p className="text-sm text-rose-400">{codeMsg}</p>
               )}
@@ -163,27 +167,26 @@ export default function LoginPage() {
           </div>
         ) : (
           <form onSubmit={submit} className="mt-4 space-y-3">
-            <label className="block">
-              <span className="text-xs uppercase tracking-wide text-zinc-500">
-                Email
-              </span>
-              <input
+            <AstryxScope className="space-y-3">
+              <TextInput
+                label="Email"
                 type="email"
-                required
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(v) => setEmail(v)}
                 placeholder="you@example.com"
                 autoComplete="email"
-                className={`${inputCls} mt-1`}
+                width="100%"
               />
-            </label>
-            <button
-              type="submit"
-              disabled={state === "sending" || configured === false}
-              className="w-full rounded-lg bg-emerald-600 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-            >
-              {state === "sending" ? "Sending…" : "Email me a sign-in link"}
-            </button>
+              <Button
+                type="submit"
+                variant="primary"
+                width="100%"
+                isDisabled={state === "sending" || configured === false}
+                label={
+                  state === "sending" ? "Sending…" : "Email me a sign-in link"
+                }
+              />
+            </AstryxScope>
             {state === "error" && errorMsg && (
               <p className="text-sm text-rose-400">{errorMsg}</p>
             )}

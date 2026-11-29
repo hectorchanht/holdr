@@ -1,4 +1,7 @@
 import "~/styles/globals.css";
+// Astryx sheets MUST stay after the Tailwind sheet (cascade-layer
+// order — see src/styles/astryx.css).
+import "~/styles/astryx.css";
 
 import { GeistSans } from "geist/font/sans";
 import { type Metadata, type Viewport } from "next";

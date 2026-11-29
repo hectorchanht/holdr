@@ -2,6 +2,9 @@
 
 import { useEffect } from "react";
 import { X } from "lucide-react";
+import { IconButton } from "@astryxdesign/core";
+
+import { AstryxScope } from "~/app/_components/astryx-scope";
 
 export interface MissingSymbol {
   symbol: string;
@@ -54,14 +57,14 @@ export function MissingPricesModal({
           <h3 className="text-base font-bold text-zinc-100">
             Symbols without price history
           </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200"
-          >
-            <X size={20} aria-hidden />
-          </button>
+          <AstryxScope>
+            <IconButton
+              variant="ghost"
+              label="Close"
+              icon={<X size={20} aria-hidden />}
+              onClick={onClose}
+            />
+          </AstryxScope>
         </div>
         {symbols.length === 0 && estimated.length === 0 ? (
           <p className="py-4 text-center text-sm text-zinc-500">

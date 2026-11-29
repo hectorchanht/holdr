@@ -31,6 +31,9 @@ import {
   useTableTools,
   type DataColumn,
 } from "~/app/_components/ui";
+import { Button, IconButton, TextInput } from "@astryxdesign/core";
+
+import { AstryxScope } from "~/app/_components/astryx-scope";
 
 type SyncResult = RouterOutputs["questrade"]["sync"];
 type QtPosition = SyncResult["positions"][number];
@@ -108,15 +111,15 @@ function GearMenu({
   const [open, setOpen] = useState(false);
   return (
     <div className="relative shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-label="Questrade settings"
-        title="Questrade settings"
-        className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-2 text-zinc-400 hover:text-zinc-200"
-      >
-        <Settings size={16} />
-      </button>
+      <AstryxScope>
+        <IconButton
+          label="Questrade settings"
+          tooltip="Questrade settings"
+          variant="secondary"
+          icon={<Settings size={16} />}
+          onClick={() => setOpen((o) => !o)}
+        />
+      </AstryxScope>
       {open && (
         <>
           <div className="fixed inset-0 z-40 cursor-default" onClick={() => setOpen(false)} />
@@ -235,28 +238,27 @@ function ConnectForm({ onConnect }: { onConnect: (token: string) => void }) {
         guideUrl="https://www.questrade.com/api/documentation/getting-started"
         guideLabel="Questrade API docs"
       />
-      <div className="mt-4 space-y-3">
-        <label className="block">
-          <span className="text-xs uppercase tracking-wide text-zinc-500">
-            Manual authorization token
-          </span>
-          <input
-            type="password"
-            value={token}
-            onChange={(e) => setToken(e.target.value)}
-            placeholder="Paste your token"
-            autoComplete="off"
-            className="mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none"
-          />
-        </label>
-        <button
-          disabled={!valid}
-          onClick={() => onConnect(token.trim())}
-          className="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-40"
-        >
-          Connect &amp; sync
-        </button>
-      </div>
+      <AstryxScope className="mt-4 space-y-3">
+        <TextInput
+          label="Manual authorization token"
+          type="password"
+          value={token}
+          onChange={(v) => setToken(v)}
+          placeholder="Paste your token"
+          autoComplete="off"
+          width="100%"
+        />
+        <Button
+          variant="primary"
+          label="Connect & sync"
+          isDisabled={!valid}
+          onClick={() => {
+            // Outcome guard: isDisabled is aria-only.
+            if (!valid) return;
+            onConnect(token.trim());
+          }}
+        />
+      </AstryxScope>
       <p className="mt-3 text-xs text-zinc-500">
         The token is stored only in this browser and sent to Questrade when you
         sync — never saved on our server. Questrade data is near real-time

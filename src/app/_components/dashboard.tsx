@@ -108,6 +108,15 @@ import {
   LocaleProvider,
 } from "~/app/_components/locale";
 import { BackupButtons } from "~/app/_components/backup";
+import {
+  Button,
+  CheckboxInput,
+  IconButton,
+  SegmentedControl,
+  SegmentedControlItem,
+  TextInput,
+} from "@astryxdesign/core";
+import { AstryxScope } from "~/app/_components/astryx-scope";
 import { PushToggle } from "~/app/_components/push-toggle";
 import { FinancialFreedom } from "~/app/_components/financial-freedom";
 import { DiamondHands } from "~/app/_components/diamond-hands";
@@ -196,26 +205,26 @@ function InspectorTradeRow({
       ) : (
         <span className="flex-1" />
       )}
-      {t.source !== "ibkr" && (
-        <button
-          type="button"
-          onClick={onEdit}
-          title="Edit trade"
-          aria-label={"Edit trade " + t.id}
-          className="rounded p-1 text-zinc-500 hover:bg-zinc-300 dark:hover:bg-zinc-700 hover:text-zinc-200"
-        >
-          <Pencil size={13} />
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={onDelete}
-        title="Delete trade (stays deleted — IBKR sync won't bring it back)"
-        aria-label={"Delete trade " + t.id}
-        className="rounded p-1 text-zinc-500 hover:bg-zinc-300 dark:hover:bg-zinc-700 hover:text-rose-400"
-      >
-        <X size={13} />
-      </button>
+      <AstryxScope className="flex shrink-0 items-center gap-1">
+        {t.source !== "ibkr" && (
+          <IconButton
+            variant="ghost"
+            size="sm"
+            label={"Edit trade " + t.id}
+            tooltip="Edit trade"
+            icon={<Pencil size={13} />}
+            onClick={onEdit}
+          />
+        )}
+        <IconButton
+          variant="ghost"
+          size="sm"
+          label={"Delete trade " + t.id}
+          tooltip="Delete trade (stays deleted — IBKR sync won't bring it back)"
+          icon={<X size={13} />}
+          onClick={onDelete}
+        />
+      </AstryxScope>
     </div>
   );
 }
@@ -633,29 +642,32 @@ function HoldingsTable({
       align: "right",
       render: (r) =>
         r.source === "manual" ? (
-          <span className="inline-flex items-center gap-1">
-            <button
+          <AstryxScope className="inline-flex items-center gap-1">
+            <IconButton
+              variant="ghost"
+              size="sm"
+              label={`Review ${r.symbol} trades`}
+              tooltip={`Review ${r.symbol} trades`}
+              aria-expanded={inspectSymbol === r.symbol}
+              icon={
+                <ChevronDown
+                  size={14}
+                  className={inspectSymbol === r.symbol ? "rotate-180" : ""}
+                />
+              }
               onClick={() =>
                 setInspectSymbol(inspectSymbol === r.symbol ? null : r.symbol)
               }
-              className="rounded-md px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-200 dark:bg-zinc-800 hover:text-zinc-200"
-              title={`Review ${r.symbol} trades`}
-              aria-label={`Review ${r.symbol} trades`}
-              aria-expanded={inspectSymbol === r.symbol}
-            >
-              <ChevronDown
-                size={14}
-                className={inspectSymbol === r.symbol ? "rotate-180" : ""}
-              />
-            </button>
-            <button
+            />
+            <IconButton
+              variant="ghost"
+              size="sm"
+              label={`Delete ${r.symbol}`}
+              tooltip={`Delete ${r.symbol}`}
+              icon={<X size={14} />}
               onClick={() => deleteHolding(r)}
-              className="rounded-md px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-200 dark:bg-zinc-800 hover:text-rose-400"
-              title={`Delete ${r.symbol}`}
-            >
-              <X size={14} />
-            </button>
-          </span>
+            />
+          </AstryxScope>
         ) : (
           <span
             className="text-xs text-zinc-600"
@@ -676,42 +688,39 @@ function HoldingsTable({
   return (
     <div className={`${card} overflow-hidden p-0`}>
       <div className="flex flex-col gap-2 border-b border-zinc-200 dark:border-zinc-800 px-3 py-2">
-        <div className="flex items-center gap-2">
-          <div className="relative min-w-0 flex-1">
-            <Search
-              size={14}
-              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500"
-            />
-            <input
+        <AstryxScope className="flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <TextInput
+              type="search"
+              label="Filter by symbol or name…"
+              isLabelHidden
+              hasClear
+              startIcon={<Search size={14} />}
               value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
+              onChange={(v) => {
+                setQuery(v);
                 pager.reset();
               }}
-              placeholder="Filter by symbol or name\u2026"
-              className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 py-1.5 pl-8 pr-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-500 outline-none focus:border-zinc-500"
+              placeholder="Filter by symbol or name…"
+              width="100%"
             />
           </div>
-          <button
-            type="button"
-            onClick={() => setColsOpen((o) => !o)}
-            title="Choose columns"
-            aria-label="Choose columns"
+          <IconButton
+            variant="secondary"
+            label="Choose columns"
+            tooltip="Choose columns"
             aria-expanded={colsOpen}
-            className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 p-2 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-700"
-          >
-            <SlidersHorizontal size={15} />
-          </button>
-          <button
-            type="button"
+            icon={<SlidersHorizontal size={15} />}
+            onClick={() => setColsOpen((o) => !o)}
+          />
+          <IconButton
+            variant="secondary"
+            label="Export holdings as CSV"
+            tooltip="Export holdings as CSV"
+            icon={<Download size={15} />}
             onClick={exportCsv}
-            title="Export holdings as CSV"
-            aria-label="Export holdings as CSV"
-            className="shrink-0 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 p-2 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-700"
-          >
-            <Download size={15} />
-          </button>
-        </div>
+          />
+        </AstryxScope>
         <div
           className="grid grid-cols-3 overflow-hidden rounded-lg border border-zinc-300 dark:border-zinc-700"
           role="group"
@@ -767,19 +776,20 @@ function HoldingsTable({
           )}
           </div>
           {manualStats.n > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setClearScope("manual");
-                setClearAck(false);
-                setClearOpen(true);
-              }}
-              aria-label="Clear manual holdings"
-              title="Clear manual holdings"
-              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-red-500/40 px-2 py-1.5 font-semibold text-red-400 hover:bg-red-500/10"
-            >
-              <Trash2 size={13} />
-            </button>
+            <AstryxScope className="shrink-0">
+              <IconButton
+                variant="destructive"
+                size="sm"
+                label="Clear manual holdings"
+                tooltip="Clear manual holdings"
+                icon={<Trash2 size={13} />}
+                onClick={() => {
+                  setClearScope("manual");
+                  setClearAck(false);
+                  setClearOpen(true);
+                }}
+              />
+            </AstryxScope>
           )}
         </div>
       )}
@@ -795,14 +805,16 @@ function HoldingsTable({
                 {txnsQuery.isLoading ? " (loading…)" : ""}
               </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setInspectSymbol(null)}
-              aria-label="Close trade inspector"
-              className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-800"
-            >
-              <X size={14} />
-            </button>
+            <AstryxScope>
+              <IconButton
+                variant="ghost"
+                size="sm"
+                label="Close trade inspector"
+                tooltip="Close trade inspector"
+                icon={<X size={14} />}
+                onClick={() => setInspectSymbol(null)}
+              />
+            </AstryxScope>
           </div>
           {inspectTxns.length === 0 && !txnsQuery.isLoading && (
             <p className="text-xs text-zinc-500">
@@ -845,51 +857,45 @@ function HoldingsTable({
               <h3 className="text-sm font-semibold uppercase tracking-wide text-zinc-200">
                 Columns
               </h3>
-              <button
-                type="button"
-                onClick={() => setColsOpen(false)}
-                aria-label="Close column picker"
-                className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg text-zinc-400 hover:bg-zinc-800"
-              >
-                <X size={16} />
-              </button>
+              <AstryxScope>
+                <IconButton
+                  variant="ghost"
+                  label="Close column picker"
+                  icon={<X size={16} />}
+                  onClick={() => setColsOpen(false)}
+                />
+              </AstryxScope>
             </div>
-            <label className="flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg px-2 hover:bg-zinc-800/60">
-              <input
-                type="checkbox"
-                checked={showNames}
-                onChange={() => toggleShowNames(!showNames)}
-                className="h-5 w-5 shrink-0 accent-emerald-500"
+            <AstryxScope>
+              <CheckboxInput
+                label="Company names"
+                value={showNames}
+                onChange={(checked) => toggleShowNames(checked)}
+                width="100%"
               />
-              <span className="text-sm text-zinc-200">Company names</span>
-            </label>
-            <div className="my-1 border-t border-zinc-800" />
-            <div className="max-h-[60vh] overflow-y-auto">
-              {HOLDINGS_ALL_COLUMNS.map((c) => {
-                const checked = visibleSet.has(c.key);
-                const isLast = checked && visibleCols.length === 1;
-                return (
-                  <label
-                    key={c.key}
-                    title={isLast ? "At least one column must stay visible" : undefined}
-                    className={`flex min-h-[44px] cursor-pointer items-center gap-3 rounded-lg px-2 hover:bg-zinc-800/60 ${
-                      isLast ? "opacity-60" : ""
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={isLast}
-                      onChange={() =>
-                        setVisibleCols((prev) => toggleColumnKey(prev, c.key))
-                      }
-                      className="h-5 w-5 shrink-0 accent-emerald-500"
+              <div className="my-1 border-t border-zinc-800" />
+              <div className="max-h-[60vh] overflow-y-auto">
+                {HOLDINGS_ALL_COLUMNS.map((c) => {
+                  const checked = visibleSet.has(c.key);
+                  const isLast = checked && visibleCols.length === 1;
+                  return (
+                    <CheckboxInput
+                      key={c.key}
+                      label={c.label}
+                      value={checked}
+                      isDisabled={isLast}
+                      disabledMessage="At least one column must stay visible"
+                      onChange={() => {
+                        // Outcome guard: isDisabled is aria-only.
+                        if (isLast) return;
+                        setVisibleCols((prev) => toggleColumnKey(prev, c.key));
+                      }}
+                      width="100%"
                     />
-                    <span className="text-sm text-zinc-200">{c.label}</span>
-                  </label>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            </AstryxScope>
             <p className="mt-2 text-xs text-zinc-500">
               Symbol is always shown. At least one column must stay visible.
             </p>
@@ -950,27 +956,32 @@ function HoldingsTable({
               </span>
               <span className="tabular-nums">now {money(r.price)}</span>
               {r.source === "manual" ? (
-                <span className="inline-flex items-center">
-                  <button
+                <AstryxScope className="inline-flex items-center">
+                  <IconButton
+                    variant="ghost"
+                    size="sm"
+                    label={`Review ${r.symbol} trades`}
+                    tooltip={`Review ${r.symbol} trades`}
+                    aria-expanded={inspectSymbol === r.symbol}
+                    icon={
+                      <ChevronDown
+                        size={15}
+                        className={inspectSymbol === r.symbol ? "rotate-180" : ""}
+                      />
+                    }
                     onClick={() =>
                       setInspectSymbol(inspectSymbol === r.symbol ? null : r.symbol)
                     }
-                    aria-label={`Review ${r.symbol} trades`}
-                    className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-800"
-                  >
-                    <ChevronDown
-                      size={15}
-                      className={inspectSymbol === r.symbol ? "rotate-180" : ""}
-                    />
-                  </button>
-                  <button
+                  />
+                  <IconButton
+                    variant="ghost"
+                    size="sm"
+                    label={`Delete ${r.symbol}`}
+                    tooltip={`Delete ${r.symbol}`}
+                    icon={<X size={15} />}
                     onClick={() => deleteHolding(r)}
-                    aria-label={`Delete ${r.symbol}`}
-                    className="rounded-lg p-2 text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-800 hover:text-rose-400"
-                  >
-                    <X size={15} />
-                  </button>
-                </span>
+                  />
+                </AstryxScope>
               ) : (
                 <span title="Synced from IBKR — read-only">synced</span>
               )}
@@ -1029,14 +1040,15 @@ function HoldingsTable({
             <div className="text-sm font-semibold text-zinc-100">
               Clear manual data
             </div>
-            <button
-              type="button"
-              onClick={() => setClearOpen(false)}
-              aria-label="Close"
-              className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-800"
-            >
-              <X size={14} />
-            </button>
+            <AstryxScope>
+              <IconButton
+                variant="ghost"
+                size="sm"
+                label="Close"
+                icon={<X size={14} />}
+                onClick={() => setClearOpen(false)}
+              />
+            </AstryxScope>
           </div>
           <p className="mb-3 text-xs leading-relaxed text-zinc-400">
             Delete all {manualStats.n} manual holdings and their trades from the
@@ -1065,43 +1077,45 @@ function HoldingsTable({
               </button>
             ))}
           </div>
-          <label className="mb-3 flex cursor-pointer items-start gap-2 text-xs text-zinc-400">
-            <input
-              type="checkbox"
-              checked={clearAck}
-              onChange={(e) => setClearAck(e.target.checked)}
-              className="mt-0.5 h-4 w-4 shrink-0 accent-red-500"
+          <AstryxScope className="mb-3">
+            <CheckboxInput
+              label="I understand this cannot be undone. Export a backup first if unsure."
+              value={clearAck}
+              onChange={(checked) => setClearAck(checked)}
+              width="100%"
             />
-            I understand this cannot be undone. Export a backup first if unsure.
-          </label>
+          </AstryxScope>
           {clearManual.error && (
             <div className="mb-3 rounded-lg border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-300">
               {clearManual.error.message}
             </div>
           )}
-          <div className="flex gap-2">
-            <button
-              type="button"
+          <AstryxScope className="flex gap-2">
+            <Button
+              variant="secondary"
+              isIconOnly
+              icon={<X size={15} />}
+              label="Cancel"
+              tooltip="Cancel"
+              width="100%"
               onClick={() => setClearOpen(false)}
-              aria-label="Cancel"
-              title="Cancel"
-              className="flex flex-1 items-center justify-center rounded-lg border border-zinc-700 py-2 text-sm font-semibold text-zinc-300 hover:bg-zinc-800"
-            >
-              <X size={15} />
-            </button>
-            <button
-              type="button"
-              disabled={!clearAck || clearManual.isPending}
-              onClick={() =>
-                clearManual.mutate({ includeIbkr: clearScope === "all" })
-              }
-              aria-label="Delete"
-              title="Delete"
-              className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-red-600 py-2 text-sm font-semibold text-white hover:bg-red-500 disabled:opacity-40"
-            >
-              {clearManual.isPending ? <Spinner size={14} /> : <Trash2 size={14} />}
-            </button>
-          </div>
+            />
+            <Button
+              variant="destructive"
+              isIconOnly
+              icon={<Trash2 size={14} />}
+              label="Delete"
+              tooltip="Delete"
+              width="100%"
+              isDisabled={!clearAck || clearManual.isPending}
+              isLoading={clearManual.isPending}
+              onClick={() => {
+                // Outcome guard: isDisabled is aria-only.
+                if (!clearAck || clearManual.isPending) return;
+                clearManual.mutate({ includeIbkr: clearScope === "all" });
+              }}
+            />
+          </AstryxScope>
         </div>
       </div>
     )}
@@ -1145,6 +1159,8 @@ function EditTransactionModal({
 
   const save = (e: React.FormEvent) => {
     e.preventDefault();
+    // Outcome guard: isDisabled is aria-only.
+    if (update.isPending) return;
     setError(null);
     const qty = Number(quantity);
     const prc = Number(price);
@@ -1188,15 +1204,18 @@ function EditTransactionModal({
           <div className="text-sm font-semibold text-zinc-100">
             Edit trade · {txn.symbol}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-800"
-          >
-            <X size={14} />
-          </button>
+          <AstryxScope>
+            <IconButton
+              variant="ghost"
+              size="sm"
+              label="Close"
+              tooltip="Close"
+              icon={<X size={14} />}
+              onClick={onClose}
+            />
+          </AstryxScope>
         </div>
+        <AstryxScope>
         <form onSubmit={save} className="grid grid-cols-2 gap-3">
           <div className="col-span-1">
             <label className="mb-1 block text-xs text-zinc-500">Type</label>
@@ -1217,33 +1236,27 @@ function EditTransactionModal({
               ))}
             </div>
           </div>
-          <div className="col-span-1">
-            <label className="mb-1 block text-xs text-zinc-500">Quantity</label>
-            <input
-              className={inputCls}
-              inputMode="decimal"
-              value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
-            />
-          </div>
-          <div className="col-span-1">
-            <label className="mb-1 block text-xs text-zinc-500">Price / share</label>
-            <input
-              className={inputCls}
-              inputMode="decimal"
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
-            />
-          </div>
-          <div className="col-span-1">
-            <label className="mb-1 block text-xs text-zinc-500">Fees</label>
-            <input
-              className={inputCls}
-              inputMode="decimal"
-              value={fees}
-              onChange={(e) => setFees(e.target.value)}
-            />
-          </div>
+          <TextInput
+            label="Quantity"
+            inputMode="decimal"
+            value={quantity}
+            onChange={(v) => setQuantity(v)}
+            width="100%"
+          />
+          <TextInput
+            label="Price / share"
+            inputMode="decimal"
+            value={price}
+            onChange={(v) => setPrice(v)}
+            width="100%"
+          />
+          <TextInput
+            label="Fees"
+            inputMode="decimal"
+            value={fees}
+            onChange={(v) => setFees(v)}
+            width="100%"
+          />
           <div className="col-span-1">
             <label className="mb-1 block text-xs text-zinc-500">Date</label>
             <input
@@ -1253,38 +1266,43 @@ function EditTransactionModal({
               onChange={(e) => setExecutedAt(e.target.value)}
             />
           </div>
-          <div className="col-span-1">
-            <label className="mb-1 block text-xs text-zinc-500">Note</label>
-            <input
-              className={inputCls}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-            />
-          </div>
+          <TextInput
+            label="Note"
+            value={note}
+            onChange={(v) => setNote(v)}
+            width="100%"
+          />
           {error && (
             <p className="col-span-2 text-xs text-rose-400">{error}</p>
           )}
           <div className="col-span-2 flex gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Cancel"
-              title="Cancel"
-              className="flex flex-1 items-center justify-center rounded-lg border border-zinc-700 py-2 text-sm text-zinc-300 hover:bg-zinc-800"
-            >
-              <X size={15} />
-            </button>
-            <button
-              type="submit"
-              disabled={update.isPending}
-              aria-label="Save"
-              title="Save"
-              className="flex flex-1 items-center justify-center rounded-lg bg-emerald-600 py-2 text-sm font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-            >
-              {update.isPending ? <Spinner size={14} /> : <Check size={15} />}
-            </button>
+            <div className="flex-1">
+              <Button
+                variant="secondary"
+                width="100%"
+                isIconOnly
+                icon={<X size={15} />}
+                label="Cancel"
+                tooltip="Cancel"
+                onClick={onClose}
+              />
+            </div>
+            <div className="flex-1">
+              <Button
+                type="submit"
+                variant="primary"
+                width="100%"
+                isIconOnly
+                icon={<Check size={15} />}
+                label="Save"
+                tooltip="Save"
+                isDisabled={update.isPending}
+                isLoading={update.isPending}
+              />
+            </div>
           </div>
         </form>
+        </AstryxScope>
       </div>
     </div>
   );
@@ -1352,17 +1370,16 @@ function TransactionForm() {
 
   return (
     <div className={card}>
+      <AstryxScope>
       <form onSubmit={submit} className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="col-span-1">
-          <label className="mb-1 block text-xs text-zinc-500">Symbol</label>
-          <input
-            id="txn-symbol"
-            className={`${inputCls} uppercase`}
-            placeholder="AAPL"
-            value={symbol}
-            onChange={(e) => setSymbol(e.target.value.toUpperCase())}
-          />
-        </div>
+        <TextInput
+          id="txn-symbol"
+          label="Symbol"
+          placeholder="AAPL"
+          value={symbol}
+          onChange={(v) => setSymbol(v.toUpperCase())}
+          width="100%"
+        />
         <div className="col-span-1">
           <label className="mb-1 block text-xs text-zinc-500">Type</label>
           <div className="flex overflow-hidden rounded-lg border border-zinc-300 dark:border-zinc-700">
@@ -1384,57 +1401,59 @@ function TransactionForm() {
             ))}
           </div>
         </div>
-        <div className="col-span-1">
-          <label className="mb-1 block text-xs text-zinc-500">Quantity</label>
-          <input
-            className={inputCls}
-            inputMode="decimal"
-            placeholder="10"
-            value={quantity}
-            onChange={(e) => setQuantity(e.target.value)}
-          />
-        </div>
+        <TextInput
+          label="Quantity"
+          inputMode="decimal"
+          placeholder="10"
+          value={quantity}
+          onChange={(v) => setQuantity(v)}
+          width="100%"
+        />
         <div className="col-span-1">
           <label className="mb-1 block text-xs text-zinc-500">Price / share</label>
-          <div className="flex gap-1.5">
-            <input
-              className={inputCls}
-              inputMode="decimal"
-              placeholder="0.00"
-              value={price}
-              onChange={(e) => setPrice(e.target.value)}
+          <div className="flex items-end gap-1.5">
+            <div className="min-w-0 flex-1">
+              <TextInput
+                label="Price / share"
+                isLabelHidden
+                inputMode="decimal"
+                placeholder="0.00"
+                value={price}
+                onChange={(v) => setPrice(v)}
+                width="100%"
+              />
+            </div>
+            <IconButton
+              variant="secondary"
+              label="Fetch live price"
+              tooltip={quoteQuery.data?.price != null ? `Live: $${quoteQuery.data.price.toFixed(2)}` : "Fetch live price"}
+              icon={<Zap size={15} />}
+              isDisabled={!symbol.trim() || quoteQuery.isFetching}
+              isLoading={quoteQuery.isFetching}
+              onClick={() => {
+                // Outcome guard: isDisabled is aria-only.
+                if (!symbol.trim() || quoteQuery.isFetching) return;
+                void quoteQuery.refetch();
+              }}
             />
-            <button
-              type="button"
-              title={quoteQuery.data?.price != null ? `Live: $${quoteQuery.data.price.toFixed(2)}` : "Fetch live price"}
-              aria-label="Fetch live price"
-              onClick={() => quoteQuery.refetch()}
-              disabled={!symbol.trim() || quoteQuery.isFetching}
-              className="shrink-0 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 px-2.5 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-700 disabled:opacity-40"
-            >
-              {quoteQuery.isFetching ? <Spinner size={14} /> : <Zap size={15} />}
-            </button>
           </div>
           {quoteQuery.data?.price != null && (
-            <button
-              type="button"
+            <Button
+              variant="ghost"
+              size="sm"
+              label={`Use live $${quoteQuery.data.price.toFixed(2)}`}
               onClick={() => setPrice(quoteQuery.data!.price!.toFixed(2))}
-              className="mt-1 text-xs text-emerald-400 hover:underline"
-            >
-              Use live ${quoteQuery.data.price.toFixed(2)}
-            </button>
+            />
           )}
         </div>
-        <div className="col-span-1">
-          <label className="mb-1 block text-xs text-zinc-500">Fees (optional)</label>
-          <input
-            className={inputCls}
-            inputMode="decimal"
-            placeholder="0.00"
-            value={fees}
-            onChange={(e) => setFees(e.target.value)}
-          />
-        </div>
+        <TextInput
+          label="Fees (optional)"
+          inputMode="decimal"
+          placeholder="0.00"
+          value={fees}
+          onChange={(v) => setFees(v)}
+          width="100%"
+        />
         <div className="col-span-1">
           <label className="mb-1 block text-xs text-zinc-500">Date</label>
           <input
@@ -1445,12 +1464,12 @@ function TransactionForm() {
           />
         </div>
         <div className="col-span-2">
-          <label className="mb-1 block text-xs text-zinc-500">Note (optional)</label>
-          <input
-            className={inputCls}
+          <TextInput
+            label="Note (optional)"
             placeholder="why this trade…"
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(v) => setNote(v)}
+            width="100%"
           />
         </div>
         <div className="col-span-2 sm:col-span-4">
@@ -1469,6 +1488,7 @@ function TransactionForm() {
           </button>
         </div>
       </form>
+      </AstryxScope>
       {error && <p className="mt-2 text-sm text-rose-400">{error}</p>}
     </div>
   );
@@ -1607,13 +1627,16 @@ function TransactionList() {
       header: "",
       align: "right",
       render: (t) => (
-        <button
-          onClick={() => del.mutate({ id: t.id })}
-          className="rounded-md px-2 py-1 text-xs text-zinc-500 hover:bg-zinc-200 dark:bg-zinc-800 hover:text-rose-400"
-          title="Delete transaction (stays deleted — IBKR sync won't bring it back)"
-        >
-          <X size={14} />
-        </button>
+        <AstryxScope>
+          <IconButton
+            variant="ghost"
+            size="sm"
+            label="Delete transaction"
+            tooltip="Delete transaction (stays deleted — IBKR sync won't bring it back)"
+            icon={<X size={14} />}
+            onClick={() => del.mutate({ id: t.id })}
+          />
+        </AstryxScope>
       ),
     },
   ];
@@ -1632,40 +1655,37 @@ function TransactionList() {
   return (
     <div className={`${card} overflow-hidden p-0`}>
       <div className="flex flex-wrap items-center gap-2 border-b border-zinc-200 dark:border-zinc-800 px-3 py-2">
-        <div className="relative min-w-0 flex-1 basis-40">
-          <Search
-            size={14}
-            className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zinc-500"
-          />
-          <input
-            value={query}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              pager.reset();
-            }}
-            placeholder="Filter by symbol or note…"
-            className="w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 py-1.5 pl-8 pr-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder-zinc-500 outline-none focus:border-zinc-500"
-          />
-        </div>
-        <div className="flex shrink-0 overflow-hidden rounded-lg border border-zinc-300 dark:border-zinc-700">
-          {(["ALL", "BUY", "SELL"] as const).map((t) => (
-            <button
-              key={t}
-              type="button"
-              onClick={() => {
-                setTypeFilter(t);
+        <AstryxScope className="flex min-w-0 flex-1 basis-40 flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <TextInput
+              type="search"
+              label="Filter by symbol or note…"
+              isLabelHidden
+              hasClear
+              startIcon={<Search size={14} />}
+              value={query}
+              onChange={(v) => {
+                setQuery(v);
                 pager.reset();
               }}
-              className={`px-2.5 py-1.5 text-xs font-semibold ${
-                typeFilter === t
-                  ? "bg-zinc-600 text-white"
-                  : "bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-700"
-              }`}
-            >
-              {t}
-            </button>
-          ))}
-        </div>
+              placeholder="Filter by symbol or note…"
+              width="100%"
+            />
+          </div>
+          <SegmentedControl
+            label="Filter by type"
+            size="sm"
+            value={typeFilter}
+            onChange={(v) => {
+              setTypeFilter(v as TxnFilter);
+              pager.reset();
+            }}
+          >
+            {(["ALL", "BUY", "SELL"] as const).map((t) => (
+              <SegmentedControlItem key={t} value={t} label={t} />
+            ))}
+          </SegmentedControl>
+        </AstryxScope>
         <div
           className="flex shrink-0 overflow-hidden rounded-lg border border-zinc-300 dark:border-zinc-700"
           role="tablist"
@@ -1696,15 +1716,15 @@ function TransactionList() {
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          onClick={exportCsv}
-          title="Export transactions as CSV"
-          aria-label="Export transactions as CSV"
-          className="shrink-0 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 p-2 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-700"
-        >
-          <Download size={15} />
-        </button>
+        <AstryxScope className="shrink-0">
+          <IconButton
+            variant="secondary"
+            label="Export transactions as CSV"
+            tooltip="Export transactions as CSV"
+            icon={<Download size={15} />}
+            onClick={exportCsv}
+          />
+        </AstryxScope>
       </div>
       {isLoading ? (
         <div className="px-1 py-2">
@@ -1755,18 +1775,19 @@ function HeaderMenu() {
     "flex w-full items-center gap-2.5 px-4 py-2.5 text-left text-sm text-zinc-800 dark:text-zinc-200 hover:bg-zinc-700";
   return (
     <div className="relative">
-      <button
-        type="button"
-        onClick={() => {
-          if (!open) track("settings_opened");
-          setOpen((o) => !o);
-        }}
-        aria-label="Settings menu"
-        title="Settings"
-        className="rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 px-2.5 py-2 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-700"
-      >
-        <MoreHorizontal size={18} />
-      </button>
+      <AstryxScope>
+        <IconButton
+          variant="secondary"
+          label="Settings menu"
+          tooltip="Settings"
+          aria-expanded={open}
+          icon={<MoreHorizontal size={18} />}
+          onClick={() => {
+            if (!open) track("settings_opened");
+            setOpen((o) => !o);
+          }}
+        />
+      </AstryxScope>
       {supporter && (
         <span
           title="Supporter — thanks for tipping!"
@@ -2345,36 +2366,28 @@ function DashboardInner() {
                 }
                 tone={periodPnl ? periodPnlTone : dayTone}
                 footer={
-                  <div
-                    className="mt-2 flex gap-1"
-                    role="group"
-                    aria-label="P/L comparison period"
-                  >
-                    {PNL_PERIODS.map((p) => {
-                      const disabled = p.key !== "1D" && !hasPnlHistory;
-                      return (
-                        <button
+                  <AstryxScope className="mt-2">
+                    <SegmentedControl
+                      label="P/L comparison period"
+                      size="sm"
+                      layout="fill"
+                      value={activePnlPeriod}
+                      onChange={(v) => {
+                        // Outcome guard: isDisabled is aria-only.
+                        if (v !== "1D" && !hasPnlHistory) return;
+                        selectPnlPeriod(v as PnlPeriodKey);
+                      }}
+                    >
+                      {PNL_PERIODS.map((p) => (
+                        <SegmentedControlItem
                           key={p.key}
-                          type="button"
-                          onClick={() => selectPnlPeriod(p.key)}
-                          disabled={disabled}
-                          aria-pressed={activePnlPeriod === p.key}
-                          title={
-                            disabled
-                              ? "Not enough history yet — check back tomorrow"
-                              : `Compare vs ${p.days} day${p.days === 1 ? "" : "s"} ago`
-                          }
-                          className={`flex-1 rounded-md px-1 py-1 text-[11px] font-semibold leading-none transition-colors ${
-                            activePnlPeriod === p.key
-                              ? "bg-zinc-700 text-white dark:bg-zinc-200 dark:text-zinc-900"
-                              : "text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
-                          }${disabled ? " cursor-not-allowed opacity-40" : ""}`}
-                        >
-                          {p.key}
-                        </button>
-                      );
-                    })}
-                  </div>
+                          value={p.key}
+                          label={p.key}
+                          isDisabled={p.key !== "1D" && !hasPnlHistory}
+                        />
+                      ))}
+                    </SegmentedControl>
+                  </AstryxScope>
                 }
               />
               <StatCard
@@ -2557,16 +2570,25 @@ function DashboardInner() {
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={() => refetch()}
-            disabled={isFetching}
-            aria-label="Refresh prices"
-            title="Refresh prices"
-            className={`${headerBtn} disabled:opacity-40`}
-          >
-            <RefreshCw size={18} className={isFetching ? "animate-spin" : ""} />
-          </button>
+          <AstryxScope>
+            <IconButton
+              variant="secondary"
+              label="Refresh prices"
+              tooltip="Refresh prices"
+              icon={
+                <RefreshCw
+                  size={18}
+                  className={isFetching ? "animate-spin" : ""}
+                />
+              }
+              isDisabled={isFetching}
+              onClick={() => {
+                // Outcome guard: isDisabled is aria-only.
+                if (isFetching) return;
+                void refetch();
+              }}
+            />
+          </AstryxScope>
           <button
             type="button"
             onClick={() => layout.setEditMode((m) => !m)}
@@ -2598,15 +2620,16 @@ function DashboardInner() {
           </span>
           <div className="flex-1" />
           <ResetLayoutButton layout={layout} />
-          <button
-            type="button"
-            onClick={() => layout.setEditMode(false)}
-            aria-label="Done customizing"
-            title="Done customizing"
-            className="flex items-center justify-center rounded-lg bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-500"
-          >
-            <Check size={15} />
-          </button>
+          <AstryxScope>
+            <Button
+              variant="primary"
+              isIconOnly
+              icon={<Check size={15} />}
+              label="Done customizing"
+              tooltip="Done customizing"
+              onClick={() => layout.setEditMode(false)}
+            />
+          </AstryxScope>
         </div>
       )}
 
@@ -2626,6 +2649,13 @@ function DashboardInner() {
           <p className="text-rose-400">
             Couldn&apos;t load the portfolio. Is the database set up? (see README)
           </p>
+          <AstryxScope className="mt-3">
+            <Button
+              variant="primary"
+              label="Retry"
+              onClick={() => void refetch()}
+            />
+          </AstryxScope>
         </div>
       ) : (
         <>
@@ -2683,14 +2713,15 @@ function DashboardInner() {
                 No price ·{" "}
                 {data.rows.filter((r) => r.marketValue == null).length}
               </div>
-              <button
-                type="button"
-                onClick={() => setMissingOpen(false)}
-                aria-label="Close"
-                className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-800"
-              >
-                <X size={14} />
-              </button>
+              <AstryxScope>
+                <IconButton
+                  variant="ghost"
+                  size="sm"
+                  label="Close"
+                  icon={<X size={14} />}
+                  onClick={() => setMissingOpen(false)}
+                />
+              </AstryxScope>
             </div>
             <p className="mb-3 text-xs text-zinc-500">
               No live price — value not counted in the total.

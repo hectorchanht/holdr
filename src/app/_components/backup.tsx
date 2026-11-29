@@ -3,7 +3,10 @@
 import { useRef, useState } from "react";
 import { Download, Upload, RotateCcw } from "lucide-react";
 
+import { Button } from "@astryxdesign/core";
+
 import { api } from "~/trpc/react";
+import { AstryxScope } from "~/app/_components/astryx-scope";
 
 /**
  * Minimal backup: only what a restore actually needs.
@@ -184,25 +187,31 @@ export function BackupButtons() {
 
   return (
     <div>
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={doExport}
-          aria-label="Export backup"
-          title="Export backup"
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800 px-2 py-1.5 text-xs text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700"
-        >
-          <Download size={13} />
-        </button>
-        <button
-          type="button"
-          onClick={() => fileRef.current?.click()}
-          aria-label="Import backup"
-          title="Import backup"
-          className="flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800 px-2 py-1.5 text-xs text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700"
-        >
-          <Upload size={13} />
-        </button>
+      <AstryxScope className="flex gap-2">
+        <div className="flex-1">
+          <Button
+            variant="secondary"
+            size="sm"
+            isIconOnly
+            width="100%"
+            icon={<Download size={13} />}
+            label="Export backup"
+            tooltip="Export backup"
+            onClick={doExport}
+          />
+        </div>
+        <div className="flex-1">
+          <Button
+            variant="secondary"
+            size="sm"
+            isIconOnly
+            width="100%"
+            icon={<Upload size={13} />}
+            label="Import backup"
+            tooltip="Import backup"
+            onClick={() => fileRef.current?.click()}
+          />
+        </div>
         <input
           ref={fileRef}
           type="file"
@@ -210,16 +219,19 @@ export function BackupButtons() {
           className="hidden"
           onChange={doImport}
         />
-      </div>
-      <button
-        type="button"
-        onClick={doResetSnapshots}
-        aria-label="Reset snapshots"
-        title="Reset snapshots"
-        className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-100 dark:bg-zinc-800 px-2 py-1.5 text-xs text-zinc-800 dark:text-zinc-200 hover:bg-zinc-200 dark:hover:bg-zinc-700"
-      >
-        <RotateCcw size={13} />
-      </button>
+      </AstryxScope>
+      <AstryxScope className="mt-2">
+        <Button
+          variant="secondary"
+          size="sm"
+          isIconOnly
+          width="100%"
+          icon={<RotateCcw size={13} />}
+          label="Reset snapshots"
+          tooltip="Reset snapshots"
+          onClick={doResetSnapshots}
+        />
+      </AstryxScope>
       {status && <p className="mt-1.5 text-xs text-zinc-500">{status}</p>}
     </div>
   );

@@ -19,7 +19,10 @@ import {
   RotateCcw,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
+import { Button, IconButton } from "@astryxdesign/core";
+
 import { InfoTip } from "./ui";
+import { AstryxScope } from "~/app/_components/astryx-scope";
 
 /* ------------------------------------------------------------------ */
 /* Layout model                                                        */
@@ -516,39 +519,38 @@ export function WidgetSection({
         {def.info && <InfoTip text={def.info} />}
         <div className="flex-1" />
         {editMode && (
-          <>
-            <button
-              type="button"
+          <AstryxScope className="flex items-center gap-1.5">
+            <IconButton
+              variant="ghost"
+              size="sm"
+              label="Move up"
+              tooltip="Move up"
+              icon={<ChevronUp size={15} />}
               onClick={() => layout.nudge(id, -1)}
-              aria-label="Move up"
-              title="Move up"
-              className={chromeBtn}
-            >
-              <ChevronUp size={15} />
-            </button>
-            <button
-              type="button"
+            />
+            <IconButton
+              variant="ghost"
+              size="sm"
+              label="Move down"
+              tooltip="Move down"
+              icon={<ChevronDown size={15} />}
               onClick={() => layout.nudge(id, 1)}
-              aria-label="Move down"
-              title="Move down"
-              className={chromeBtn}
-            >
-              <ChevronDown size={15} />
-            </button>
-            <button
-              type="button"
+            />
+            <IconButton
+              variant="ghost"
+              size="sm"
+              label={span === "full" ? "Half width" : "Full width"}
+              tooltip={span === "full" ? "Half width" : "Full width"}
+              icon={
+                span === "full" ? (
+                  <Minimize2 size={15} />
+                ) : (
+                  <Maximize2 size={15} />
+                )
+              }
               onClick={() => layout.toggleSpan(id)}
-              aria-label={span === "full" ? "Half width" : "Full width"}
-              title={span === "full" ? "Half width" : "Full width"}
-              className={chromeBtn}
-            >
-              {span === "full" ? (
-                <Minimize2 size={15} />
-              ) : (
-                <Maximize2 size={15} />
-              )}
-            </button>
-          </>
+            />
+          </AstryxScope>
         )}
       </div>
       {!collapsed && <div className="mt-1.5">{children}</div>}
@@ -559,18 +561,20 @@ export function WidgetSection({
 /** Small "reset layout" button for the customize bar. */
 export function ResetLayoutButton({ layout }: { layout: DashboardLayout }) {
   return (
-    <button
-      type="button"
-      onClick={() => {
-        if (window.confirm("Reset the dashboard layout to defaults?")) {
-          layout.reset();
-        }
-      }}
-      aria-label="Reset layout"
-      title="Reset layout"
-      className="flex items-center gap-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200/60 dark:bg-zinc-800/60 px-3 py-1.5 text-sm font-medium text-zinc-700 dark:text-zinc-300 hover:bg-zinc-700"
-    >
-      <RotateCcw size={14} />
-    </button>
+    <AstryxScope>
+      <Button
+        variant="secondary"
+        size="sm"
+        isIconOnly
+        icon={<RotateCcw size={14} />}
+        label="Reset layout"
+        tooltip="Reset layout"
+        onClick={() => {
+          if (window.confirm("Reset the dashboard layout to defaults?")) {
+            layout.reset();
+          }
+        }}
+      />
+    </AstryxScope>
   );
 }

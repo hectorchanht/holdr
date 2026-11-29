@@ -29,6 +29,9 @@ import {
   useTableTools,
   type DataColumn,
 } from "~/app/_components/ui";
+import { Button, IconButton, Switch, TextInput } from "@astryxdesign/core";
+
+import { AstryxScope } from "~/app/_components/astryx-scope";
 
 type SyncResult = RouterOutputs["webull"]["sync"];
 type WbPosition = SyncResult["positions"][number];
@@ -111,15 +114,15 @@ function GearMenu({
   const [open, setOpen] = useState(false);
   return (
     <div className="relative shrink-0">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-label="Webull settings"
-        title="Webull settings"
-        className="rounded-lg border border-zinc-700 bg-zinc-800 px-2.5 py-2 text-zinc-400 hover:text-zinc-200"
-      >
-        <Settings size={16} />
-      </button>
+      <AstryxScope>
+        <IconButton
+          label="Webull settings"
+          tooltip="Webull settings"
+          variant="secondary"
+          icon={<Settings size={16} />}
+          onClick={() => setOpen((o) => !o)}
+        />
+      </AstryxScope>
       {open && (
         <>
           <div className="fixed inset-0 z-40 cursor-default" onClick={() => setOpen(false)} />
@@ -214,8 +217,6 @@ function ConnectForm({
   const [accessToken, setAccessToken] = useState("");
   const [save, setSave] = useState(true);
   const valid = appKey.trim().length > 0 && appSecret.trim().length > 0;
-  const inputCls =
-    "mt-1 w-full rounded-lg border border-zinc-700 bg-zinc-800 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:border-zinc-500 focus:outline-none";
   return (
     <div className={card}>
       <h2 className="flex items-center gap-2 text-lg font-bold">
@@ -233,81 +234,61 @@ function ConnectForm({
         guideUrl="https://developer.webull.com/apis"
         guideLabel="Webull API docs"
       />
-      <div className="mt-4 space-y-3">
-        <label className="block">
-          <span className="text-xs uppercase tracking-wide text-zinc-500">
-            App Key
-          </span>
-          <input
-            value={appKey}
-            onChange={(e) => setAppKey(e.target.value)}
-            placeholder="Paste your App Key"
-            autoComplete="off"
-            className={inputCls}
-          />
-        </label>
-        <label className="block">
-          <span className="text-xs uppercase tracking-wide text-zinc-500">
-            App Secret
-          </span>
-          <input
-            type="password"
-            value={appSecret}
-            onChange={(e) => setAppSecret(e.target.value)}
-            placeholder="Paste your App Secret"
-            autoComplete="off"
-            className={inputCls}
-          />
-        </label>
-        <label className="block">
-          <span className="text-xs uppercase tracking-wide text-zinc-500">
-            Access Token <span className="normal-case text-zinc-600">(optional)</span>
-          </span>
-          <input
-            type="password"
-            value={accessToken}
-            onChange={(e) => setAccessToken(e.target.value)}
-            placeholder="Only if your portal shows token check enabled"
-            autoComplete="off"
-            className={inputCls}
-          />
-          <span className="mt-1 block text-[11px] text-zinc-600">
-            Only fill this in if your Webull developer portal shows token check
-            enabled — most individual apps don&apos;t need it.
-          </span>
-        </label>
-        <label className="flex items-start gap-2.5 text-sm text-zinc-300">
-          <input
-            type="checkbox"
-            checked={save && canSave}
-            disabled={!canSave}
-            onChange={(e) => setSave(e.target.checked)}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-sky-600"
-          />
-          <span>
-            Save to my account
-            {!canSave && (
-              <span className="block text-xs text-zinc-500">
-                Log in to save credentials — otherwise this sync stays transient
-                and nothing is stored.
-              </span>
-            )}
-          </span>
-        </label>
-        <button
-          disabled={!valid || saving}
-          onClick={() =>
+      <AstryxScope className="mt-4 space-y-3">
+        <TextInput
+          label="App Key"
+          type="password"
+          value={appKey}
+          onChange={(v) => setAppKey(v)}
+          placeholder="Paste your App Key"
+          autoComplete="off"
+          width="100%"
+        />
+        <TextInput
+          label="App Secret"
+          type="password"
+          value={appSecret}
+          onChange={(v) => setAppSecret(v)}
+          placeholder="Paste your App Secret"
+          autoComplete="off"
+          width="100%"
+        />
+        <TextInput
+          label="Access Token (optional)"
+          type="password"
+          value={accessToken}
+          onChange={(v) => setAccessToken(v)}
+          placeholder="Only if your portal shows token check enabled"
+          description="Only fill this in if your Webull developer portal shows token check enabled — most individual apps don't need it."
+          autoComplete="off"
+          width="100%"
+        />
+        <Switch
+          label="Save to my account"
+          value={save && canSave}
+          isDisabled={!canSave}
+          onChange={(checked) => setSave(checked)}
+          description={
+            !canSave
+              ? "Log in to save credentials — otherwise this sync stays transient and nothing is stored."
+              : undefined
+          }
+        />
+        <Button
+          variant="primary"
+          label={saving ? "Connecting…" : "Connect & sync"}
+          icon={<LogIn size={16} />}
+          isDisabled={!valid || saving}
+          onClick={() => {
+            // Outcome guard: isDisabled is aria-only.
+            if (!valid || saving) return;
             onConnect(
               { appKey: appKey.trim(), appSecret: appSecret.trim(), accessToken: accessToken.trim() },
               save && canSave,
-            )
-          }
-          className="inline-flex items-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white hover:bg-sky-500 disabled:opacity-40"
-        >
-          <LogIn size={16} />
-          {saving ? "Connecting…" : "Connect & sync"}
-        </button>
-      </div>
+            );
+          }}
+        />
+      </AstryxScope>
       <p className="mt-3 text-xs text-zinc-500">
         Saved credentials are encrypted on our server. Transient syncs keep the
         secret in this tab&apos;s memory only — it never touches storage.

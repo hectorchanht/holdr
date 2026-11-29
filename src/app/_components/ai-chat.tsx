@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MessageCircle, Send, Settings2, Square, Trash2 } from "lucide-react";
 
+import { Button, IconButton, Selector, TextInput } from "@astryxdesign/core";
+
 import { api, type RouterOutputs } from "~/trpc/react";
+import { AstryxScope } from "~/app/_components/astryx-scope";
 import { useLocale } from "~/app/_components/locale";
 import { InfoTip, TypingDots } from "~/app/_components/ui";
 
@@ -204,6 +207,7 @@ export function AiChat({
 
   const send = useCallback((question?: string) => {
     const q = (question ?? input).trim();
+    // Outcome guard: isDisabled is aria-only.
     if (!q || streaming) return;
     setError(null);
     setInput("");
@@ -352,28 +356,26 @@ export function AiChat({
             <InfoTip text="Ask anything about your portfolio — the AI sees your holdings, P/L and recent trades. Your API keys stay in this browser and are sent only with your chat requests." />
           </h2>
         )}
-        <div className={`flex items-center gap-2 ${hideTitle ? "ml-auto" : ""}`}>
+        <AstryxScope className={`flex items-center gap-2 ${hideTitle ? "ml-auto" : ""}`}>
           {messages.length > 0 && (
-            <button
-              type="button"
+            <IconButton
+              variant="ghost"
+              size="sm"
+              label="Clear chat"
+              tooltip="Clear chat"
+              icon={<Trash2 size={14} />}
               onClick={() => setMessages([])}
-              aria-label="Clear chat"
-              title="Clear chat"
-              className="rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-800 hover:text-zinc-700 dark:hover:text-zinc-300"
-            >
-              <Trash2 size={14} />
-            </button>
+            />
           )}
-          <button
-            type="button"
+          <IconButton
+            variant="ghost"
+            size="sm"
+            label="Chat settings"
+            tooltip="Provider, API key & skills"
+            icon={<Settings2 size={16} />}
             onClick={() => setSettingsOpen((o) => !o)}
-            aria-label="Chat settings"
-            title="Provider, API key & skills"
-            className="rounded-lg p-1.5 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:bg-zinc-800 hover:text-zinc-800 dark:text-zinc-200"
-          >
-            <Settings2 size={16} />
-          </button>
-        </div>
+          />
+        </AstryxScope>
       </div>
 
       {settingsOpen && (
@@ -409,26 +411,26 @@ export function AiChat({
                 >
                   Model
                 </label>
-                <select
-                  id="ai-chat-model"
-                  value={effectiveModel}
-                  onChange={(e) =>
-                    setSettings((s) => ({
-                      ...s,
-                      model:
-                        e.target.value === providerMeta!.models[0]!.id
-                          ? ""
-                          : e.target.value,
-                    }))
-                  }
-                  className="mt-1 w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 focus:border-emerald-600 focus:outline-none"
-                >
-                  {providerMeta!.models.map((m) => (
-                    <option key={m.id} value={m.id} title={m.id}>
-                      {m.name}
-                    </option>
-                  ))}
-                </select>
+                <AstryxScope className="mt-1">
+                  <Selector
+                    id="ai-chat-model"
+                    label="Model"
+                    isLabelHidden
+                    options={providerMeta!.models.map((m) => ({
+                      value: m.id,
+                      label: m.name,
+                    }))}
+                    value={effectiveModel}
+                    onChange={(v) =>
+                      setSettings((s) => ({
+                        ...s,
+                        model:
+                          v === providerMeta!.models[0]!.id ? "" : v,
+                      }))
+                    }
+                    width="100%"
+                  />
+                </AstryxScope>
                 <p className="mt-1 text-[11px] text-zinc-600">
                   {providerMeta!.models.length} models available
                   {settings.provider === "cloudflare"
@@ -443,16 +445,20 @@ export function AiChat({
               <label className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
                 {providerMeta.name} API key
               </label>
-              <input
-                type="password"
-                value={settings.apiKey}
-                onChange={(e) =>
-                  setSettings((s) => ({ ...s, apiKey: e.target.value.trim() }))
-                }
-                placeholder="sk-…"
-                autoComplete="off"
-                className="mt-1 w-full rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:border-emerald-600 focus:outline-none"
-              />
+              <AstryxScope className="mt-1">
+                <TextInput
+                  type="password"
+                  label={`${providerMeta.name} API key`}
+                  isLabelHidden
+                  value={settings.apiKey}
+                  onChange={(v) =>
+                    setSettings((s) => ({ ...s, apiKey: v.trim() }))
+                  }
+                  placeholder="sk-…"
+                  autoComplete="off"
+                  width="100%"
+                />
+              </AstryxScope>
               <p className="mt-1 text-xs text-zinc-600">
                 Stored only in this browser. Sent with your chat requests,
                 never saved on the server.
@@ -662,47 +668,43 @@ export function AiChat({
       {error && <p className="mt-2 text-sm text-rose-400">{error}</p>}
 
       <div className="mt-3 flex items-center gap-2 rounded-2xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 py-2 pl-4 pr-2 transition focus-within:border-emerald-600">
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              send();
-            }
-          }}
-          placeholder={
-            needsKey
-              ? `Add your ${providerMeta?.name} API key in settings first…`
-              : "Ask about your portfolio…"
-          }
-          disabled={isLoading}
-          aria-label="Ask about your portfolio"
-          className="flex-1 bg-transparent text-sm text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-600 focus:outline-none disabled:opacity-50"
-        />
-        {isLoading ? (
-          <button
-            type="button"
-            onClick={stop}
-            aria-label="Stop generating"
-            title="Stop generating"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-zinc-500 text-white transition hover:bg-zinc-400 active:scale-95"
-          >
-            <Square size={15} fill="currentColor" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => send()}
-            disabled={!input.trim()}
-            aria-label="Send"
-            title="Send"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white transition hover:bg-emerald-500 active:scale-95 disabled:opacity-30 disabled:hover:bg-emerald-600"
-          >
-            <Send size={16} />
-          </button>
-        )}
+        <AstryxScope className="flex flex-1 items-center gap-2">
+          <div className="min-w-0 flex-1">
+            <TextInput
+              label="Ask about your portfolio"
+              isLabelHidden
+              value={input}
+              onChange={(v) => setInput(v)}
+              onEnter={() => send()}
+              placeholder={
+                needsKey
+                  ? `Add your ${providerMeta?.name} API key in settings first…`
+                  : "Ask about your portfolio…"
+              }
+              isDisabled={isLoading}
+              width="100%"
+            />
+          </div>
+          {isLoading ? (
+            <IconButton
+              variant="secondary"
+              label="Stop generating"
+              tooltip="Stop generating"
+              icon={<Square size={15} fill="currentColor" />}
+              onClick={stop}
+            />
+          ) : (
+            <Button
+              variant="primary"
+              isIconOnly
+              label="Send"
+              tooltip="Send"
+              icon={<Send size={16} />}
+              isDisabled={!input.trim()}
+              onClick={() => send()}
+            />
+          )}
+        </AstryxScope>
       </div>
     </div>
   );
