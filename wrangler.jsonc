@@ -9,8 +9,6 @@
     "binding": "ASSETS",
     "directory": ".open-next/assets",
     "not_found_handling": "none",
-    // Worker-first so custom-worker.ts can stamp immutable Cache-Control
-    // on /_next/static/* — asset-first serving bypasses the fetch handler.
     "run_worker_first": true
   },
   // D1 database for the portfolio. Create it once in the Cloudflare dashboard
