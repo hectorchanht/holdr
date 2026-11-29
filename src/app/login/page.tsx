@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { signIn } from "next-auth/react";
 
 import { api } from "~/trpc/react";
@@ -190,9 +191,9 @@ export default function LoginPage() {
         )}
 
         <p className="mt-4 text-center text-sm">
-          <a href="/" className="text-zinc-500 hover:text-zinc-700 dark:text-zinc-300">
+          <Link href="/" className="text-zinc-500 hover:text-zinc-700 dark:text-zinc-300">
             ← Back to the portfolio
-          </a>
+          </Link>
         </p>
       </div>
     </main>
