@@ -7,7 +7,13 @@ await import("./src/env.js");
 import { withSentryConfig } from "@sentry/nextjs";
 
 /** @type {import("next").NextConfig} */
-const config = {};
+const config = {
+  // The shared Dawn chrome regions ship as raw HTML strings (`?raw`), verbatim.
+  webpack: (cfg) => {
+    cfg.module.rules.push({ resourceQuery: /raw/, type: "asset/source" });
+    return cfg;
+  },
+};
 
 export default withSentryConfig(config, {
   // Only upload source maps in production builds with SENTRY_AUTH_TOKEN set.

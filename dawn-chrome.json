@@ -1,0 +1,27 @@
+{
+  "$schema-note": "Props for the shared Dawn chrome on holdr.lol. Component: https://dawnstudio.app/lib/dawn-chrome/v1/dawn-chrome.mjs. src/chrome/dawn-chrome.html carries the style + header + footer regions; src/app/_components/dawn-chrome.tsx renders them verbatim, markers included (style in the root layout, header in the dashboard with the actions slot filled by React, footer in the page), so the SSR HTML is checkable. Edit props here, then: node scripts/dawn-chrome.mjs sync",
+  "brand": {
+    "name": "Holdr",
+    "logo": "/logo.webp",
+    "href": "/"
+  },
+  "accent": "#10b981",
+  "header": {
+    "actions": "<span data-dawn-slot=\"actions\" style=\"display:contents\"></span>"
+  },
+  "footer": {
+    "tagline": "<strong>Holdr</strong> · diamond hands portfolio · Prices: Finnhub realtime when configured, else Yahoo (~15min delayed, Stooq fallback) · cached 60s · not financial advice · <a href=\"https://dawnstudio.app/#manifesto\" rel=\"noopener\">built by one creator, for himself first and for everyone, free — no ads, no data selling, basics free forever</a>",
+    "links": [
+      {
+        "href": "https://github.com/hectorchanht/holdr",
+        "label": "Source",
+        "external": true
+      }
+    ]
+  },
+  "pages": [
+    "src/chrome/dawn-chrome.html"
+  ],
+  "maxWidth": "none",
+  "inset": "0"
+}

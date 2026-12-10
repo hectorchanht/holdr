@@ -1,5 +1,6 @@
 "use client";
 
+import { DawnHeader } from "~/app/_components/dawn-chrome";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { signOut, useSession } from "next-auth/react";
 import {
@@ -2551,60 +2552,46 @@ function DashboardInner() {
 
   return (
     <div className="mx-auto w-full max-w-5xl space-y-4 px-4 py-6 sm:px-6">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5">
-          <img
-            src="/logo.webp"
-            alt="Holdr logo"
-            width={36}
-            height={36}
-            className="h-9 w-9 shrink-0 rounded-xl sm:h-10 sm:w-10"
-          />
-          <div className="min-w-0">
-            <h1 className="truncate text-xl font-extrabold tracking-tight sm:text-3xl">
-              Holdr
-            </h1>
-            <p className="hidden whitespace-nowrap text-sm text-zinc-500 min-[380px]:block">
-              we are diamond holdrs 💎🙌
-            </p>
+      <h1 className="sr-only">Holdr</h1>
+      <DawnHeader
+        actions={
+          <div className="flex shrink-0 items-center gap-2">
+            <AstryxScope>
+              <IconButton
+                variant="secondary"
+                label="Refresh prices"
+                tooltip="Refresh prices"
+                icon={
+                  <RefreshCw
+                    size={18}
+                    className={isFetching ? "animate-spin" : ""}
+                  />
+                }
+                isDisabled={isFetching}
+                onClick={() => {
+                  // Outcome guard: isDisabled is aria-only.
+                  if (isFetching) return;
+                  void refetch();
+                }}
+              />
+            </AstryxScope>
+            <button
+              type="button"
+              onClick={() => layout.setEditMode((m) => !m)}
+              aria-label={layout.editMode ? "Done customizing" : "Customize layout"}
+              title={layout.editMode ? "Done customizing" : "Customize layout"}
+              className={`${headerBtn} ${
+                layout.editMode
+                  ? "border-emerald-600 text-emerald-400"
+                  : ""
+              }`}
+            >
+              <SlidersHorizontal size={18} />
+            </button>
+            <HeaderMenu />
           </div>
-        </div>
-        <div className="flex shrink-0 items-center gap-2">
-          <AstryxScope>
-            <IconButton
-              variant="secondary"
-              label="Refresh prices"
-              tooltip="Refresh prices"
-              icon={
-                <RefreshCw
-                  size={18}
-                  className={isFetching ? "animate-spin" : ""}
-                />
-              }
-              isDisabled={isFetching}
-              onClick={() => {
-                // Outcome guard: isDisabled is aria-only.
-                if (isFetching) return;
-                void refetch();
-              }}
-            />
-          </AstryxScope>
-          <button
-            type="button"
-            onClick={() => layout.setEditMode((m) => !m)}
-            aria-label={layout.editMode ? "Done customizing" : "Customize layout"}
-            title={layout.editMode ? "Done customizing" : "Customize layout"}
-            className={`${headerBtn} ${
-              layout.editMode
-                ? "border-emerald-600 text-emerald-400"
-                : ""
-            }`}
-          >
-            <SlidersHorizontal size={18} />
-          </button>
-          <HeaderMenu />
-        </div>
-      </header>
+        }
+      />
 
       <SponsoredStrip />
 
@@ -2666,20 +2653,6 @@ function DashboardInner() {
             renderItem={renderItem}
             labelOf={(id) => DEFS_BY_ID.get(id)?.title ?? id}
           />
-          <footer className="pt-2 text-center text-xs text-zinc-600">
-            Prices: Finnhub realtime when configured, else Yahoo (~15min
-            delayed, Stooq fallback) · cached 60s · not financial advice
-            <div className="pt-1">
-              <a
-                href="https://dawnstudio.app/#manifesto"
-                target="_blank"
-                rel="noreferrer"
-                className="underline hover:text-zinc-400"
-              >
-                Dawn&apos;s apps are built by one creator, for himself first and for everyone, free — no ads, no data selling, basics free forever.
-              </a>
-            </div>
-          </footer>
         </>
       )}
 

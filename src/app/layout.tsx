@@ -6,6 +6,7 @@ import "~/styles/astryx.css";
 import { GeistSans } from "geist/font/sans";
 import { type Metadata, type Viewport } from "next";
 
+import { DawnStyle } from "~/app/_components/dawn-chrome";
 import { Providers } from "~/app/_components/providers";
 
 const SITE_URL = "https://holdr.lol";
@@ -69,6 +70,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${GeistSans.variable}`}>
       <body className="bg-white dark:bg-zinc-950">
+        <DawnStyle />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}

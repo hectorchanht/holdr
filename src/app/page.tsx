@@ -1,4 +1,5 @@
 import { Dashboard } from "~/app/_components/dashboard";
+import { DawnFooter } from "~/app/_components/dawn-chrome";
 import { HydrateClient } from "~/trpc/server";
 
 // Always render on demand: the dashboard needs live quotes and a live DB,
@@ -14,6 +15,7 @@ export default async function Home() {
     <HydrateClient>
       <main className="min-h-screen bg-white dark:bg-zinc-950 text-zinc-900 dark:text-zinc-100 antialiased">
         <Dashboard />
+        <DawnFooter />
       </main>
     </HydrateClient>
   );
