@@ -12,7 +12,7 @@ export interface CashFlow {
 }
 
 export interface CurvePoint {
-  /** Local calendar date, YYYY-MM-DD. */
+  /** Calendar date, YYYY-MM-DD (UTC for computed curves). */
   date: string;
   /** USD value on that date. */
   value: number;
@@ -26,12 +26,14 @@ export interface CurvePoint {
 const DAY_MS = 86_400_000;
 const MAX_POINTS = 180;
 
-const isoDay = (d: Date): string => d.toLocaleDateString("en-CA");
+/** UTC calendar day, YYYY-MM-DD. */
+export const utcDay = (d: Date): string => d.toISOString().slice(0, 10);
 
-const startOfDay = (d: Date): Date => {
+/** UTC midnight of d's UTC calendar day. */
+const startOfUtcDay = (d: Date): number => {
   const c = new Date(d);
-  c.setHours(0, 0, 0, 0);
-  return c;
+  c.setUTCHours(0, 0, 0, 0);
+  return c.getTime();
 };
 
 /** Thin a point list to at most maxPoints, always keeping the last point. */
@@ -65,27 +67,20 @@ export function buildInvestedCurve(
     .sort((a, b) => a.date.getTime() - b.date.getTime());
   if (fs.length === 0) return [];
 
-  const today = new Date();
-  let start = startOfDay(fs[0]!.date);
+  // Days are UTC calendar days — the same clock as the true-value curve
+  // (utcDay) and as production (Workers run in UTC). Stepping 24h from a
+  // *local* midnight drifted to 23:00 after a DST fall-back and dropped
+  // today's point; a UTC day is always exactly DAY_MS long.
+  let start = startOfUtcDay(fs[0]!.date);
   if (opts?.startDaysAgo != null && opts.startDaysAgo > 0) {
-    const cutoff = startOfDay(new Date(Date.now() - opts.startDaysAgo * DAY_MS));
-    if (cutoff.getTime() > start.getTime()) start = cutoff;
+    const cutoff = startOfUtcDay(new Date(Date.now() - opts.startDaysAgo * DAY_MS));
+    if (cutoff > start) start = cutoff;
   }
 
-  // Walk local calendar days from start to today (DST-safe: dedupe the
-  // ISO labels in case a 23h/25h day repeats or skips one).
   const days: string[] = [];
-  const seen = new Set<string>();
-  let t = start.getTime();
-  const endT = startOfDay(today).getTime();
-  let guard = 0;
-  while (t <= endT && guard++ < 5000) {
-    const iso = isoDay(new Date(t));
-    if (!seen.has(iso)) {
-      seen.add(iso);
-      days.push(iso);
-    }
-    t += DAY_MS;
+  const endT = startOfUtcDay(new Date());
+  for (let t = start; t <= endT && days.length < 5000; t += DAY_MS) {
+    days.push(utcDay(new Date(t)));
   }
 
   // Sweep the sorted flows once; flows dated before the window still count
@@ -94,7 +89,7 @@ export function buildInvestedCurve(
   let fi = 0;
   let invested = 0;
   for (const iso of days) {
-    while (fi < fs.length && isoDay(fs[fi]!.date) <= iso) {
+    while (fi < fs.length && utcDay(fs[fi]!.date) <= iso) {
       invested -= fs[fi]!.amount; // buys are negative amounts → invested grows
       fi++;
     }
@@ -107,9 +102,6 @@ export function buildInvestedCurve(
 }
 
 /* ---------------- True historical value curve ---------------- */
-
-/** UTC calendar day, YYYY-MM-DD. */
-export const utcDay = (d: Date): string => d.toISOString().slice(0, 10);
 
 export interface TradeLeg {
   symbol: string;

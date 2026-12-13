@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   buildInvestedCurve,
@@ -9,12 +9,35 @@ import {
   aggregateDailyValueBySource,
   bucketMonthly,
   latestBarOnOrBefore,
+  utcDay,
 } from "./performance";
 
-const d = (iso: string) => new Date(`${iso}T12:00:00`);
+const d = (iso: string) => new Date(`${iso}T12:00:00Z`);
 const DAY_MS = 86_400_000;
 
 describe("buildInvestedCurve", () => {
+  afterEach(() => vi.useRealTimers());
+
+  // Regression (2026-12-13): stepping 24h from a local midnight drifted to
+  // 23:00 after the November DST fall-back, so the curve ended a day early in
+  // any DST timezone. CI runs this file under TZ=America/Chicago too.
+  it("ends on today's UTC day with one point per day across a DST change", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-13T12:18:00Z"));
+    const pts = buildInvestedCurve(
+      [{ date: d("2026-09-01"), amount: -1000 }],
+      1200,
+      { maxPoints: 1000 },
+    );
+    expect(pts[0]!.date).toBe("2026-09-01");
+    expect(pts[pts.length - 1]).toEqual({ date: "2026-12-13", value: 1200 });
+    const dates = pts.map((p) => p.date);
+    expect(new Set(dates).size).toBe(dates.length);
+    expect(dates.length).toBe(104); // Sep 1 .. Dec 13 inclusive, no gap
+    expect(dates).toContain("2026-11-01");
+    expect(dates).toContain("2026-11-02");
+  });
+
   it("returns [] with no flows", () => {
     expect(buildInvestedCurve([], 1000)).toEqual([]);
     expect(
@@ -38,7 +61,7 @@ describe("buildInvestedCurve", () => {
     });
     const last = pts[pts.length - 1]!;
     expect(last.value).toBe(1800); // live value, not the invested figure
-    expect(last.date).toBe(new Date().toLocaleDateString("en-CA"));
+    expect(last.date).toBe(utcDay(new Date()));
   });
 
   it("sells reduce the invested figure", () => {
@@ -61,9 +84,7 @@ describe("buildInvestedCurve", () => {
       1100,
       { startDaysAgo: 30 },
     );
-    const cutoff = new Date(Date.now() - 30 * DAY_MS).toLocaleDateString(
-      "en-CA",
-    );
+    const cutoff = utcDay(new Date(Date.now() - 30 * DAY_MS));
     expect(pts[0]!.date).toBe(cutoff);
     expect(pts[0]!.value).toBe(1000);
   });

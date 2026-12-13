@@ -21,3 +21,25 @@ jobs:
           node-version: 22
       - name: Dawn Chrome check (shared header/footer, fetched from dawnstudio.app)
         run: node scripts/dawn-chrome.mjs check
+
+  # The unit suite (vitest). A red suite must never be silent: before
+  # 2026-12-13 CI ran no tests and a DST bug in the performance curve sat
+  # red on main. Runs twice: UTC (production, Workers) and a DST timezone,
+  # so date code that only breaks around a clock change fails here too.
+  test:
+    name: test (${{ matrix.tz }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        tz: [UTC, America/Chicago]
+    env:
+      TZ: ${{ matrix.tz }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
