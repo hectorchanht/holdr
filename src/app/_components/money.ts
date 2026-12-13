@@ -45,6 +45,10 @@ export function formatMoneyCompact(
       style: "currency",
       currency,
       notation: "compact",
+      // Explicit min: a currency's default min (2 for HKD/USD) is clamped
+      // to the max differently across ICU/V8 versions — Node 22 printed
+      // "HK$250.0K" where Node 26 printed "HK$250K".
+      minimumFractionDigits: 0,
       maximumFractionDigits: 1,
     }).format(converted);
   } catch {
