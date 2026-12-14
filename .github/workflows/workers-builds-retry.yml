@@ -2,7 +2,9 @@
 # agent-board surface-paths watchdog, canon Dawn-App-Playbook.md §F).
 # The watchdog dispatches mode=retry when the newest "Workers Builds" check on
 # main failed: Cloudflare rebuilds main with the repo's own build/deploy
-# commands. mode=check is read-only and proves the route still works.
+# commands, via the Workers Builds API (token with Workers CI Write) or, as a
+# fallback, an empty commit pushed to main that Workers Builds picks up.
+# mode=check is read-only and proves the route still works.
 # Logic: .github/workers-builds-retry/retry.mjs (tested by retry.test.mjs).
 name: workers-builds-retry
 
@@ -16,7 +18,7 @@ on:
         default: check
 
 permissions:
-  contents: read
+  contents: write # push route only: the empty rebuild commit on main
 
 concurrency:
   group: workers-builds-retry
@@ -30,6 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: main
           sparse-checkout: .github/workers-builds-retry
       - uses: actions/setup-node@v4
         with:
