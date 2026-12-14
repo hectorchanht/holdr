@@ -1,0 +1,43 @@
+# Heal route for the Workers Builds deploy (class web-cf-workers in the
+# agent-board surface-paths watchdog, canon Dawn-App-Playbook.md §F).
+# The watchdog dispatches mode=retry when the newest "Workers Builds" check on
+# main failed: Cloudflare rebuilds main with the repo's own build/deploy
+# commands. mode=check is read-only and proves the route still works.
+# Logic: .github/workers-builds-retry/retry.mjs (tested by retry.test.mjs).
+name: workers-builds-retry
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "check = read-only route proof; retry = rebuild + redeploy main"
+        type: choice
+        options: [check, retry]
+        default: check
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workers-builds-retry
+  cancel-in-progress: false
+
+jobs:
+  workers-builds-retry:
+    name: workers-builds-retry (${{ inputs.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/workers-builds-retry
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node .github/workers-builds-retry/retry.mjs
+        env:
+          MODE: ${{ inputs.mode }}
+          WORKER: holdr
+          BRANCH: main
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
