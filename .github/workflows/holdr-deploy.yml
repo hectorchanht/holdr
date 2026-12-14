@@ -1,0 +1,48 @@
+name: holdr-deploy
+# Deploy Holdr (OpenNext Cloudflare Worker) with this repo's API token.
+# Machine-way deploy route, same pattern as realufo-deploy.yml /
+# ownerledgr-deploy.yml; mirrors `npm run deploy` (package.json).
+# Workers Builds deploys every push to main; this workflow is the heal route
+# the agent-board surface-paths watchdog (class web-cf-workers, canon
+# Dawn-App-Playbook.md §F) dispatches with mode=deploy when the newest
+# "Workers Builds" check on main failed.
+#   mode=upload  test gate: build + `wrangler versions upload` — a new Worker
+#                version that takes NO traffic. Proves build + token work.
+#   mode=deploy  build + deploy main to production.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "upload = non-live version (test gate); deploy = production"
+        type: choice
+        options: [upload, deploy]
+        default: upload
+
+permissions:
+  contents: read
+
+concurrency:
+  group: holdr-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: holdr-deploy (${{ inputs.mode }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "main" }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build OpenNext worker bundle
+        run: npx opennextjs-cloudflare build
+      - name: ${{ inputs.mode == 'deploy' && 'Deploy worker' || 'Upload non-live version' }}
+        run: npx opennextjs-cloudflare ${{ inputs.mode == 'deploy' && 'deploy' || 'upload' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          # Dawn personal account (not a secret; the token reaches only this one)
+          CLOUDFLARE_ACCOUNT_ID: f1868a071996e836eae6da2b65f37929
