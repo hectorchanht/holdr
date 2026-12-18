@@ -17,6 +17,7 @@ import { Button, IconButton, Switch, TextInput } from "@astryxdesign/core";
 
 import { track } from "~/lib/posthog";
 import { AstryxScope } from "~/app/_components/astryx-scope";
+import { BusyBar } from "~/app/_components/busy-bar";
 
 type Status = "idle" | "verifying" | "error";
 
@@ -200,13 +201,15 @@ export function SponsoredVerify() {
           {copied ? "Copied" : ""}
         </span>
         {!supporter && (
-          <Button
-            variant="primary"
-            label={status === "verifying" ? "…" : "Verify"}
-            isDisabled={status === "verifying" || key.trim().length === 0}
-            isLoading={status === "verifying"}
-            onClick={() => void verify()}
-          />
+          <BusyBar busy={status === "verifying"}>
+            <Button
+              variant="primary"
+              label="Verify"
+              isDisabled={key.trim().length === 0}
+              isLoading={status === "verifying"}
+              onClick={() => void verify()} // design-lint: skip T28 — pending is bound: Astryx isLoading = spinner in place + aria-busy + aria-disabled (the static regex misses camelCase isDisabled)
+            />
+          </BusyBar>
         )}
       </AstryxScope>
       {status === "error" && (

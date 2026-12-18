@@ -125,7 +125,7 @@ describe("POST /api/futu/ingest success", () => {
     expect(await res.json()).toEqual({ ok: true, accounts: 1, positions: 2, trades: 3 });
     expect(h.update).toHaveBeenCalledWith({
       where: { id: "tok1" },
-      data: { lastUsedAt: expect.any(Date) },
+      data: { lastUsedAt: expect.any(Date) as unknown },
     });
   });
 
@@ -133,6 +133,7 @@ describe("POST /api/futu/ingest success", () => {
     h.update.mockRejectedValue(new Error("write failed"));
     const res = await POST(req("{}", "Bearer t"));
     expect(res.status).toBe(200);
-    expect((await res.json()).ok).toBe(true);
+    const body = (await res.json()) as { ok: boolean };
+    expect(body.ok).toBe(true);
   });
 });

@@ -21,7 +21,7 @@ function json(body: unknown, ok = true): Response {
   return { ok, json: async () => body, text: async () => JSON.stringify(body) } as Response;
 }
 function text(body: string, ok = true): Response {
-  return { ok, text: async () => body, json: async () => JSON.parse(body) } as Response;
+  return { ok, text: async () => body, json: async () => JSON.parse(body) as unknown } as Response;
 }
 
 function yahooBody(closes: Array<number | null>, meta: Record<string, unknown> = {}) {

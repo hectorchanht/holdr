@@ -18,3 +18,25 @@
 *::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* Dawn T28: indeterminate bar on the bottom edge of a busy full-width /
+   primary button (see src/app/_components/busy-bar.tsx). */
+@keyframes holdr-busy-bar {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(250%);
+  }
+}
+.holdr-busy-bar {
+  animation: holdr-busy-bar 1.1s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .holdr-busy-bar {
+    animation: none;
+    transform: none;
+    width: 100%;
+    opacity: 0.6;
+  }
+}

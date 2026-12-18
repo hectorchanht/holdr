@@ -34,6 +34,7 @@ import {
 import { Button, IconButton, TextInput } from "@astryxdesign/core";
 
 import { AstryxScope } from "~/app/_components/astryx-scope";
+import { BusyBar } from "~/app/_components/busy-bar";
 
 type FutuStatus = RouterOutputs["futu"]["status"];
 type FutuAccount = FutuStatus["accounts"][number];
@@ -178,7 +179,7 @@ function TokenManager() {
                 tooltip="Copy token"
                 variant="secondary"
                 icon={copied ? <Check size={16} /> : <Copy size={16} />}
-                onClick={copy}
+                onClick={copy} // design-lint: skip T28 — local clipboard write, settles instantly; the icon swaps to a check
               />
             </AstryxScope>
           </div>
@@ -210,17 +211,20 @@ function TokenManager() {
             width="100%"
           />
         </div>
-        <Button
-          variant="primary"
-          label="New token"
-          icon={<Plus size={16} />}
-          isDisabled={!name.trim() || createM.isPending}
-          onClick={() => {
-            // Outcome guard: isDisabled is aria-only.
-            if (!name.trim() || createM.isPending) return;
-            createM.mutate({ name: name.trim() });
-          }}
-        />
+        <BusyBar busy={createM.isPending}>
+          <Button
+            variant="primary"
+            label="New token"
+            icon={<Plus size={16} />}
+            isDisabled={!name.trim()}
+            isLoading={createM.isPending}
+            onClick={() => {
+              // Outcome guard: isDisabled is aria-only.
+              if (!name.trim() || createM.isPending) return;
+              createM.mutate({ name: name.trim() });
+            }}
+          />
+        </BusyBar>
       </AstryxScope>
 
       {error && <p className="mt-2 text-xs text-rose-400">{error}</p>}
@@ -286,7 +290,7 @@ function TokenRow({
             tooltip="Revoke token"
             variant="secondary"
             icon={<Trash2 size={16} />}
-            isDisabled={revoking}
+            isLoading={revoking}
             onClick={() => {
               // Outcome guard: isDisabled is aria-only.
               if (revoking) return;

@@ -7,6 +7,7 @@ import { Button } from "@astryxdesign/core";
 
 import { api } from "~/trpc/react";
 import { AstryxScope } from "~/app/_components/astryx-scope";
+import { BusyBar } from "~/app/_components/busy-bar";
 
 /**
  * Minimal backup: only what a restore actually needs.
@@ -60,7 +61,15 @@ export function BackupButtons() {
     onError: (e) => setStatus(`Reset failed: ${e.message}`),
   });
 
+  // Dawn T28: each async action binds a pending flag; the button shows a
+  // spinner in place (Astryx isLoading → aria-busy, clicks blocked) and a
+  // bottom-edge bar until the reply is back.
+  const exporting = backupQuery.isFetching;
+  const importing = importMut.isPending;
+  const resetting = clearSnapMut.isPending;
+
   const doResetSnapshots = () => {
+    if (resetting) return;
     if (
       !window.confirm(
         "Clear all daily snapshots? The performance chart rebuilds from your trade history; snapshots re-accumulate from today.",
@@ -72,8 +81,13 @@ export function BackupButtons() {
   };
 
   const doExport = async () => {
+    if (exporting) return;
     setStatus("Preparing backup…");
     const res = await backupQuery.refetch();
+    if (res.error) {
+      setStatus(`Export failed: ${res.error.message}`);
+      return;
+    }
     if (res.data) {
       // Client-side preferences: allowlisted UI config only.
       // Snapshots, chat history and credentials (holdr.*.creds) are
@@ -188,7 +202,7 @@ export function BackupButtons() {
   return (
     <div>
       <AstryxScope className="flex gap-2">
-        <div className="flex-1">
+        <BusyBar busy={exporting} className="flex-1">
           <Button
             variant="secondary"
             size="sm"
@@ -197,10 +211,11 @@ export function BackupButtons() {
             icon={<Download size={13} />}
             label="Export backup"
             tooltip="Export backup"
+            isLoading={exporting}
             onClick={doExport}
           />
-        </div>
-        <div className="flex-1">
+        </BusyBar>
+        <BusyBar busy={importing} className="flex-1">
           <Button
             variant="secondary"
             size="sm"
@@ -209,28 +224,33 @@ export function BackupButtons() {
             icon={<Upload size={13} />}
             label="Import backup"
             tooltip="Import backup"
+            isLoading={importing}
             onClick={() => fileRef.current?.click()}
           />
-        </div>
+        </BusyBar>
         <input
           ref={fileRef}
           type="file"
           accept=".json"
           className="hidden"
+          disabled={importing}
           onChange={doImport}
         />
       </AstryxScope>
       <AstryxScope className="mt-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          isIconOnly
-          width="100%"
-          icon={<RotateCcw size={13} />}
-          label="Reset snapshots"
-          tooltip="Reset snapshots"
-          onClick={doResetSnapshots}
-        />
+        <BusyBar busy={resetting}>
+          <Button
+            variant="secondary"
+            size="sm"
+            isIconOnly
+            width="100%"
+            icon={<RotateCcw size={13} />}
+            label="Reset snapshots"
+            tooltip="Reset snapshots"
+            isLoading={resetting}
+            onClick={doResetSnapshots}
+          />
+        </BusyBar>
       </AstryxScope>
       {status && <p className="mt-1.5 text-xs text-zinc-500">{status}</p>}
     </div>
