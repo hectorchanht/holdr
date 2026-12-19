@@ -22,6 +22,8 @@ import {
   type Valuation,
 } from "~/server/exchanges";
 import { decryptCredentials, encryptCredentials } from "~/server/crypto";
+import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { holdrCryptoEnv, withTopPicksFallback } from "~/server/toppicks/holdr";
 import type { AppDb } from "~/server/db";
 
 const exchangeEnum = z.enum(["coinbase", "binance", "kraken"]);
@@ -38,10 +40,31 @@ const SETUP_HINTS: Record<ExchangeName, string> = {
 const keySchema = z.string().min(1).max(500);
 const secretSchema = z.string().min(1).max(2000);
 
-function priceFetcherFor(exchange: ExchangeName): PriceFetcher {
+/** Worker secrets first (dashboard), then process.env (local dev). */
+function topPicksEnv() {
+  let env: Record<string, unknown> = {};
+  try {
+    env = getCloudflareContext().env as unknown as Record<string, unknown>;
+  } catch {
+    /* not in a worker request scope */
+  }
+  const fromWorker = holdrCryptoEnv(env);
+  const fromProcess = holdrCryptoEnv();
+  return {
+    coingeckoKey: fromWorker.coingeckoKey ?? fromProcess.coingeckoKey,
+    coincapKey: fromWorker.coincapKey ?? fromProcess.coincapKey,
+  };
+}
+
+function exchangeSpotFetcher(exchange: ExchangeName): PriceFetcher {
   if (exchange === "coinbase") return (asset) => fetchCoinbasePrice(asset);
   if (exchange === "kraken") return (asset) => fetchKrakenPrice(asset);
   return (asset) => fetchBinancePrice(asset);
+}
+
+/** Exchange spot price first; CoinGecko → CoinCap → DefiLlama only when it has none. */
+function priceFetcherFor(exchange: ExchangeName): PriceFetcher {
+  return withTopPicksFallback(exchangeSpotFetcher(exchange), { env: topPicksEnv() });
 }
 
 async function fetchBalances(
@@ -347,7 +370,9 @@ export const exchangesRouter = createTRPCRouter({
       const nowIso = new Date().toISOString();
       const v = await valuate(
         payload.balances,
-        binancePriceFetcherFromTickers(payload.tickers),
+        withTopPicksFallback(binancePriceFetcherFromTickers(payload.tickers), {
+          env: topPicksEnv(),
+        }),
         nowIso,
       );
       // Real cost basis from the account's own fill history (best-effort:
