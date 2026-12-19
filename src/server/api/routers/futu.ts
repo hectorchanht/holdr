@@ -24,9 +24,9 @@ import {
 
 const tokenNameSchema = z.string().min(1).max(60);
 
-const futuRows = <T extends { accountId: string }>(rows: T[], userId: string): T[] => {
+const futuRows = <T extends { broker: string; accountId: string }>(rows: T[], userId: string): T[] => {
   const prefix = `${FUTU_PREFIX}${userId}:`;
-  return rows.filter((r) => r.accountId.startsWith(prefix));
+  return rows.filter((r) => r.broker === "futu" && r.accountId.startsWith(prefix));
 };
 
 export const futuRouter = createTRPCRouter({

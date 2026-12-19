@@ -118,20 +118,20 @@ async function deleteLongbridgeRows(db: AppDb, userPrefix: string): Promise<void
   const bp = db.brokerPosition;
   const bt = db.brokerTrade;
   const bc = db.brokerCashFlow;
-  if (!bp.deleteByAccountPrefix || !bt.deleteByAccountPrefix || !bc.deleteByAccountPrefix) {
+  if (!bp.deleteForBroker || !bt.deleteForBroker || !bc.deleteForBroker) {
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
       message: "Longbridge sync needs the D1 database binding (not available in this runtime).",
     });
   }
   // Bound calls — the methods stay attached to their table objects.
-  await bp.deleteByAccountPrefix(userPrefix);
-  await bt.deleteByAccountPrefix(userPrefix);
-  await bc.deleteByAccountPrefix(userPrefix);
+  await bp.deleteForBroker("longbridge", userPrefix);
+  await bt.deleteForBroker("longbridge", userPrefix);
+  await bc.deleteForBroker("longbridge", userPrefix);
 }
 
-const lbRows = <T extends { accountId: string }>(rows: T[], userPrefix: string): T[] =>
-  rows.filter((r) => r.accountId.startsWith(userPrefix));
+const lbRows = <T extends { broker: string; accountId: string }>(rows: T[], userPrefix: string): T[] =>
+  rows.filter((r) => r.broker === "longbridge" && r.accountId.startsWith(userPrefix));
 
 function errMessage(e: unknown): string {
   // Never leak credentials into error messages.
@@ -267,6 +267,7 @@ export const longbridgeRouter = createTRPCRouter({
       if (nonzero.length > 0) {
         await ctx.db.brokerPosition.createMany({
           data: nonzero.map((p) => ({
+            broker: "longbridge",
             accountId: lbAccountId(userId, p.accountChannel),
             symbol: p.symbol,
             description: p.description,
@@ -281,6 +282,7 @@ export const longbridgeRouter = createTRPCRouter({
       if (tradeLikes.length > 0) {
         await ctx.db.brokerTrade.createMany({
           data: tradeLikes.map((t, i) => ({
+            broker: "longbridge",
             accountId: lbAccountId(userId, trades[i]?.accountChannel ?? fallbackChannel),
             symbol: t.symbol,
             description: null,

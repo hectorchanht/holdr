@@ -86,20 +86,20 @@ async function deleteQuestradeRows(db: AppDb): Promise<void> {
   const bp = db.brokerPosition;
   const bt = db.brokerTrade;
   const bc = db.brokerCashFlow;
-  if (!bp.deleteByAccountPrefix || !bt.deleteByAccountPrefix || !bc.deleteByAccountPrefix) {
+  if (!bp.deleteForBroker || !bt.deleteForBroker || !bc.deleteForBroker) {
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
       message: "Questrade sync needs the D1 database binding (not available in this runtime).",
     });
   }
   // Bound calls — the methods stay attached to their table objects.
-  await bp.deleteByAccountPrefix(QT_PREFIX);
-  await bt.deleteByAccountPrefix(QT_PREFIX);
-  await bc.deleteByAccountPrefix(QT_PREFIX);
+  await bp.deleteForBroker("questrade", QT_PREFIX);
+  await bt.deleteForBroker("questrade", QT_PREFIX);
+  await bc.deleteForBroker("questrade", QT_PREFIX);
 }
 
-const qtRows = <T extends { accountId: string }>(rows: T[]): T[] =>
-  rows.filter((r) => r.accountId.startsWith(QT_PREFIX));
+const qtRows = <T extends { broker: string }>(rows: T[]): T[] =>
+  rows.filter((r) => r.broker === "questrade");
 
 function errMessage(e: unknown): string {
   // Never leak tokens into error messages.
@@ -315,6 +315,7 @@ export const questradeRouter = createTRPCRouter({
     if (storable.length > 0) {
       await ctx.db.brokerPosition.createMany({
         data: storable.map((p) => ({
+          broker: "questrade",
           accountId: qtAccountId(p.accountNumber),
           symbol: p.symbol,
           description: null,
@@ -328,6 +329,7 @@ export const questradeRouter = createTRPCRouter({
     if (tradeLikes.length > 0) {
       await ctx.db.brokerTrade.createMany({
         data: tradeLikes.map((t, i) => ({
+          broker: "questrade",
           accountId: qtAccountId(tradeAccounts[i] ?? ""),
           symbol: t.symbol,
           description: null,
@@ -343,6 +345,7 @@ export const questradeRouter = createTRPCRouter({
     if (cashLikes.length > 0) {
       await ctx.db.brokerCashFlow.createMany({
         data: cashLikes.map((c, i) => ({
+          broker: "questrade",
           accountId: qtAccountId(cashAccounts[i] ?? ""),
           symbol: c.symbol,
           description: null,

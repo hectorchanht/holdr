@@ -1,27 +1,27 @@
 import { TRPCError } from "@trpc/server";
 
 import type { AppDb } from "~/server/db";
+import type { LedgerSource } from "~/server/d1db";
 import { isForexSymbol } from "~/server/currency";
 
 /**
- * Merging IBKR-synced trades into the manual transaction log.
+ * Importing IBKR-synced trades into the Transaction log as their own
+ * sub-ledger (source="ibkr").
  *
- * Before this module, IBKR Flex data lived in separate snapshot tables
- * (BrokerPosition / BrokerTrade) and was only *displayed* next to the manual
- * log — sells in the brokerage never touched holdings or cost basis.
- *
- * Now every ibkr.sync merges the Flex Trades section into the Transaction
- * log as source="ibkr" rows, so holdings, cost basis and P/L are computed
- * from one unified history:
+ * Platform data stays separated (canon Dawn-App-Playbook §A, conv-566):
+ * IBKR rows never merge with manual ones. Holdings and cost basis are
+ * computed per (source, symbol); views join the platforms explicitly
+ * (buildSummary), never by folding rows.
  *
  * - Idempotent: each trade gets a stable externalId ("ibkr:<transactionID>");
  *   re-syncing never duplicates rows.
- * - Manual entries are never modified. A trade the user already logged by
- *   hand (same day/type/qty/price) is skipped as a duplicate.
- * - Oversell-safe: candidates are simulated in the exact order
- *   recomputeHolding uses; a sell whose matching buy sits outside the Flex
- *   query's date range is skipped (and reported) instead of corrupting the
- *   log.
+ * - Manual rows are never read or modified here. A trade the user also
+ *   logged by hand stays in both sub-ledgers; the dashboard flags the
+ *   overlap so the user can drop the manual copy.
+ * - Oversell-safe: candidates are simulated over the IBKR rows in the exact
+ *   order recomputeHolding uses; a sell whose matching buy sits outside the
+ *   Flex query's date range is skipped (and reported) instead of corrupting
+ *   the log.
  * - Split-aware: IBKR's Flex trade history is NOT split-adjusted, while
  *   positions and live prices are. Candidates are reconciled against IBKR's
  *   current position (quantity + cost basis price). When the dollars agree
@@ -30,8 +30,6 @@ import { isForexSymbol } from "~/server/currency";
  *   reconciled, the symbol is skipped (and any previously imported bad rows
  *   are repaired) so the IBKR snapshot — always right about the current
  *   position — stays the display.
- * - Manual rows keep externalId NULL, so they sort before "ibkr:…" keys on
- *   same-timestamp ties — deterministically, in JS and in SQL alike.
  */
 
 export interface IbkrTradeInput {
@@ -57,7 +55,7 @@ export interface ImportStats {
   imported: number;
   /** Skipped: externalId already in the log (re-sync). */
   alreadyImported: number;
-  /** Skipped: the user already logged this trade by hand. */
+  /** Skipped: the user deleted this IBKR trade before (tombstone). */
   duplicatesSkipped: number;
   /** Skipped: sell exceeds the logged holding (buy outside query range). */
   oversellSkipped: number;
@@ -73,10 +71,20 @@ export interface ImportStats {
   symbols: string[];
 }
 
-/** Recompute a holding from its full transaction history. */
-export async function recomputeHolding(tx: AppDb, symbol: string) {
+/**
+ * Recompute one platform's holding of a symbol from that platform's own
+ * transaction rows. Manual and IBKR rows are separate sub-ledgers (canon
+ * Dawn-App-Playbook §A): a manual buy never offsets an IBKR sell, and the
+ * Holding row is keyed by (source, symbol). Views join the platforms
+ * explicitly (buildSummary), never here.
+ */
+export async function recomputeHolding(
+  tx: AppDb,
+  source: LedgerSource,
+  symbol: string,
+) {
   const txns = await tx.transaction.findMany({
-    where: { symbol },
+    where: { symbol, source },
     orderBy: [{ executedAt: "asc" }, { externalId: "asc" }, { id: "asc" }],
   });
 
@@ -90,7 +98,7 @@ export async function recomputeHolding(tx: AppDb, symbol: string) {
       if (t.quantity > quantity + 1e-9) {
         throw new TRPCError({
           code: "BAD_REQUEST",
-          message: `Cannot sell ${t.quantity} ${symbol}: only ${quantity} held`,
+          message: `Cannot sell ${t.quantity} ${symbol}: only ${quantity} held (${source})`,
         });
       }
       const ratio = quantity > 0 ? t.quantity / quantity : 0;
@@ -100,12 +108,12 @@ export async function recomputeHolding(tx: AppDb, symbol: string) {
   }
 
   if (quantity <= 1e-9) {
-    await tx.holding.deleteMany({ where: { symbol } });
+    await tx.holding.deleteMany({ where: { symbol, source } });
   } else {
     await tx.holding.upsert({
-      where: { symbol },
+      where: { source_symbol: { source, symbol } },
       update: { quantity, avgCost: costBasis / quantity },
-      create: { symbol, quantity, avgCost: costBasis / quantity },
+      create: { source, symbol, quantity, avgCost: costBasis / quantity },
     });
   }
 }
@@ -134,11 +142,6 @@ function parseTradeDate(yyyymmdd: string): Date | null {
 }
 
 const normSymbol = (s: string) => s.toUpperCase().replace(/\s+/g, "");
-
-/** YYYYMMDD of a Date, in UTC (imported trades are parked at noon UTC). */
-function ymd(d: Date): string {
-  return d.toISOString().slice(0, 10).replace(/-/g, "");
-}
 
 /** Byte-order string compare — matches SQLite BINARY collation for ASCII. */
 function cmpStr(a: string, b: string): number {
@@ -262,7 +265,10 @@ export async function importIbkrTrades(
   // the rows (the classic "my trashed tx keeps coming back" bug).
   const tombstones = await db.deletedTransaction.findMany();
   const tombstonedKeys = new Set(
-    tombstones.map((t) => t.externalId).filter((k): k is string => !!k),
+    tombstones
+      .filter((t) => t.source === "ibkr")
+      .map((t) => t.externalId)
+      .filter((k): k is string => !!k),
   );
 
   const posBySymbol = new Map<string, IbkrPositionInput>();
@@ -286,22 +292,20 @@ export async function importIbkrTrades(
   for (const s of posBySymbol.keys()) symbols.add(s);
 
   for (const symbol of symbols) {
+    // The IBKR sub-ledger only: manual rows of the same ticker are another
+    // platform and never take part in reconciliation, oversell checks or
+    // cost basis here (canon Dawn-App-Playbook §A).
     let existing = await db.transaction.findMany({
-      where: { symbol },
+      where: { symbol, source: "ibkr" },
       orderBy: [{ executedAt: "asc" }, { externalId: "asc" }, { id: "asc" }],
     });
     const pos = posBySymbol.get(symbol);
 
     // ---- Repair: previously imported rows that disagree with IBKR ----
-    // Only auto-repairs when the log has no manual rows — then any
-    // disagreement is definitively the import's fault (e.g. an
-    // unadjusted stock split), never the user's data.
-    if (
-      pos &&
-      pos.quantity > 0 &&
-      existing.length > 0 &&
-      existing.every((e) => e.externalId)
-    ) {
+    // The IBKR sub-ledger holds only imported rows, so any disagreement
+    // with IBKR's position is the import's fault (e.g. an unadjusted stock
+    // split), never the user's data.
+    if (pos && pos.quantity > 0 && existing.length > 0) {
       const { quantity: qb, costBasis: bb } = simulateCost(existing);
       const qtyMismatch = Math.abs(qb - pos.quantity) / pos.quantity > QTY_TOL;
       if (qtyMismatch && detectSplit(qb, bb, pos) != null) {
@@ -317,7 +321,6 @@ export async function importIbkrTrades(
     const seenKeys = new Set(
       existing.map((e) => e.externalId).filter((k): k is string => !!k),
     );
-    const manual = existing.filter((e) => !e.externalId);
 
     const cands: Candidate[] = [];
     for (const t of list) {
@@ -338,37 +341,6 @@ export async function importIbkrTrades(
       }
       const type = t.quantity > 0 ? "BUY" : "SELL";
       const quantity = Math.abs(t.quantity);
-      // The user may have logged this trade by hand already — same day,
-      // side, quantity and ~same price means "don't double-count".
-      const dup = manual.some(
-        (m) =>
-          m.type === type &&
-          Math.abs(m.quantity - quantity) <= EPS &&
-          m.price > 0 &&
-          Math.abs(m.price - t.tradePrice!) / m.price < 0.005 &&
-          ymd(m.executedAt) === t.tradeDate,
-      );
-      if (dup) {
-        stats.duplicatesSkipped++;
-        continue;
-      }
-      // The user deleted this trade by hand before (as a manual row) —
-      // same tolerant match as the manual-dedupe above, so it can't come
-      // back as an ibkr row on the next sync.
-      const wasTrashed = tombstones.some(
-        (s) =>
-          s.externalId == null &&
-          s.symbol === symbol &&
-          s.type === type &&
-          Math.abs(s.quantity - quantity) <= EPS &&
-          s.price > 0 &&
-          Math.abs(s.price - t.tradePrice!) / s.price < 0.005 &&
-          ymd(s.executedAt) === t.tradeDate,
-      );
-      if (wasTrashed) {
-        stats.duplicatesSkipped++;
-        continue;
-      }
       cands.push({
         key,
         type,
@@ -425,7 +397,7 @@ export async function importIbkrTrades(
     if (toConsider.length === 0) {
       // Nothing new, but a repair may have removed rows — recompute.
       if (stats.repairedSymbols.includes(symbol)) {
-        await recomputeHolding(db, symbol);
+        await recomputeHolding(db, "ibkr", symbol);
         if (!stats.symbols.includes(symbol)) stats.symbols.push(symbol);
       }
       continue;
@@ -502,7 +474,7 @@ export async function importIbkrTrades(
     }
     if (toInsert.length > 0 || stats.repairedSymbols.includes(symbol)) {
       // Cannot throw: the simulation above validated the same order.
-      await recomputeHolding(db, symbol);
+      await recomputeHolding(db, "ibkr", symbol);
       if (!stats.symbols.includes(symbol)) stats.symbols.push(symbol);
     }
   }
@@ -760,7 +732,13 @@ export async function curveTradeLegs(
     db.brokerTrade.findMany({ orderBy: [{ tradeDate: "asc" }] }),
     db.brokerPosition.findMany({ orderBy: [{ symbol: "asc" }] }),
   ]);
-  const merged = mergeCurveLegs(txns, brokerTrades, brokerPositions);
+  // The Flex legs and opening balances come from IBKR rows only — the broker
+  // tables also hold other brokers' snapshots, which carry no "ibkr" legs.
+  const merged = mergeCurveLegs(
+    txns,
+    brokerTrades.filter((r) => r.broker === "ibkr"),
+    brokerPositions.filter((r) => r.broker === "ibkr"),
+  );
   if (!onlySources || onlySources.length === 0) return merged;
   const allow = new Set(onlySources.map((s) => s.trim().toLowerCase()));
   return {

@@ -11,6 +11,10 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
+import type { D1Database } from "@cloudflare/workers-types";
+
+import { createD1Db } from "./d1db";
+import { recomputeHolding } from "./ibkr-import";
 
 const MIGRATIONS = path.resolve(__dirname, "../../prisma/migrations");
 const TARGET = "20261219120000_platform_separation";
@@ -62,6 +66,26 @@ function seed(db: DatabaseSync) {
       `INSERT INTO "BrokerCashFlow" ("id","accountId","currency","dateTime","amount","type") VALUES (?,?,?,?,?,?)`,
     ).run(`cf${i}`, acct, "USD", "20260102", 10 * (i + 1), "Dividends");
   });
+}
+
+/** Minimal D1 binding over node:sqlite, so the real createD1Db SQL runs. */
+function d1Shim(db: DatabaseSync): D1Database {
+  const stmt = (sql: string, binds: unknown[] = []) => {
+    const args = binds.map((b) => (b === undefined ? null : b)) as never[];
+    return {
+      bind: (...b: unknown[]) => stmt(sql, b),
+      all: async () => ({ results: db.prepare(sql).all(...args) }),
+      first: async () => db.prepare(sql).get(...args) ?? null,
+      run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
+    };
+  };
+  return { prepare: (sql: string) => stmt(sql) } as unknown as D1Database;
+}
+
+function freshAll() {
+  const db = new DatabaseSync(":memory:");
+  migrate(db, () => true);
+  return db;
 }
 
 function migrated() {
@@ -155,5 +179,81 @@ describe("platform-separation migration (seeded mixed rows)", () => {
       // and the pre-migration shape (no source on Holding) is the blend it catches
       expect(checkFold(inputs, [{ symbol: "AAPL" }], { keys: ["symbol"] })).toHaveLength(1);
     }
+  });
+});
+
+describe("D1 adapter on the migrated schema (seam)", () => {
+  const gatePath = [
+    process.env.PLATFORM_SEPARATION_GATE,
+    path.join(homedir(), "agent-board/tools/platform-separation/gate.js"),
+  ].find((p) => p && existsSync(p));
+
+  it("manual and IBKR buys of one symbol recompute into two platform rows (no R2)", async () => {
+    const sqlite = freshAll();
+    const app = createD1Db(d1Shim(sqlite));
+    const at = new Date("2026-03-02T12:00:00Z");
+    await app.transaction.create({
+      data: { symbol: "AAPL", type: "BUY", quantity: 10, price: 100, fees: 0, executedAt: at, source: "manual" },
+    });
+    await app.transaction.create({
+      data: { symbol: "AAPL", type: "BUY", quantity: 5, price: 120, fees: 0, executedAt: at, source: "ibkr", externalId: "ibkr:1" },
+    });
+    await recomputeHolding(app, "manual", "AAPL");
+    await recomputeHolding(app, "ibkr", "AAPL");
+    const holdings = await app.holding.findMany({ orderBy: { symbol: "asc" } });
+    expect(holdings.map((h) => [h.source, h.symbol, h.quantity, h.avgCost]).sort()).toEqual([
+      ["ibkr", "AAPL", 5, 120],
+      ["manual", "AAPL", 10, 100],
+    ]);
+    // a manual sell never draws on IBKR shares
+    await app.transaction.create({
+      data: { symbol: "AAPL", type: "SELL", quantity: 12, price: 130, fees: 0, executedAt: new Date("2026-03-03T12:00:00Z"), source: "manual" },
+    });
+    await expect(recomputeHolding(app, "manual", "AAPL")).rejects.toThrow(/Cannot sell 12 AAPL: only 10 held \(manual\)/);
+    if (gatePath) {
+      const { checkFold } = createRequire(import.meta.url)(gatePath) as {
+        checkFold: (i: unknown[], o: unknown[], opts: { keys: string[] }) => unknown[];
+      };
+      const inputs = await app.transaction.findMany({ orderBy: [{ id: "asc" }] });
+      expect(checkFold(inputs, holdings, { keys: ["symbol"] })).toEqual([]);
+    }
+  });
+
+  it("a broker sync replaces only its own broker's rows", async () => {
+    const app = createD1Db(d1Shim(freshAll()));
+    const row = { symbol: "AAPL", assetCategory: "STK", currency: "USD", quantity: 1 };
+    await app.brokerPosition.createMany({
+      data: [
+        { ...row, broker: "ibkr", accountId: "U1" },
+        { ...row, broker: "questrade", accountId: "questrade:9" },
+        { ...row, broker: "webull", accountId: "webull:u1:a" },
+        { ...row, broker: "webull", accountId: "webull:u2:a" },
+      ],
+    });
+    await app.brokerPosition.deleteForBroker!("ibkr");
+    await app.brokerPosition.deleteForBroker!("webull", "webull:u1:");
+    const left = await app.brokerPosition.findMany({ orderBy: [{ accountId: "asc" }] });
+    expect(left.map((r) => [r.broker, r.accountId])).toEqual([
+      ["questrade", "questrade:9"],
+      ["webull", "webull:u2:a"],
+    ]);
+  });
+
+  it("deleteHolding scope: soft-deletes one platform's row only", async () => {
+    const sqlite = freshAll();
+    const app = createD1Db(d1Shim(sqlite));
+    await app.holding.upsert({
+      where: { source_symbol: { source: "manual", symbol: "MSFT" } },
+      update: { quantity: 1, avgCost: 1 },
+      create: { source: "manual", symbol: "MSFT", quantity: 1, avgCost: 1 },
+    });
+    await app.holding.upsert({
+      where: { source_symbol: { source: "ibkr", symbol: "MSFT" } },
+      update: { quantity: 2, avgCost: 2 },
+      create: { source: "ibkr", symbol: "MSFT", quantity: 2, avgCost: 2 },
+    });
+    await app.holding.deleteMany({ where: { symbol: "MSFT", source: "manual" } });
+    const live = await app.holding.findMany({ orderBy: { symbol: "asc" } });
+    expect(live.map((h) => h.source)).toEqual(["ibkr"]);
   });
 });

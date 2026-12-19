@@ -511,10 +511,14 @@ function HoldingsTable({
     );
 
   const deleteHolding = (r: HoldingRow) => {
+    if (!r.ledger) return;
+    const where = r.ledger === "manual" ? "manual" : r.ledger.toUpperCase();
     if (
-      confirm(`Delete ${r.symbol} and ALL of its transactions? This cannot be undone.`)
+      confirm(
+        `Delete ${r.symbol} (${where}) and ALL of its ${where} transactions? This cannot be undone.`,
+      )
     ) {
-      del.mutate({ symbol: r.symbol });
+      del.mutate({ symbol: r.symbol, source: r.ledger });
     }
   };
 
@@ -642,7 +646,7 @@ function HoldingsTable({
       header: "",
       align: "right",
       render: (r) =>
-        r.source === "manual" ? (
+        r.ledger ? (
           <AstryxScope className="inline-flex items-center gap-1">
             <IconButton
               variant="ghost"
@@ -956,7 +960,7 @@ function HoldingsTable({
                 {" · "}Cost {money(r.costBasis)}
               </span>
               <span className="tabular-nums">now {money(r.price)}</span>
-              {r.source === "manual" ? (
+              {r.ledger ? (
                 <AstryxScope className="inline-flex items-center">
                   <IconButton
                     variant="ghost"

@@ -77,9 +77,9 @@ const syncInput = z
 export const ibkrRouter = createTRPCRouter({
   status: publicProcedure.query(async ({ ctx }) => {
     const cfg = getFlexConfig();
-    const rows = await ctx.db.brokerPosition.findMany({
-      orderBy: [{ symbol: "asc" }],
-    });
+    const rows = (
+      await ctx.db.brokerPosition.findMany({ orderBy: [{ symbol: "asc" }] })
+    ).filter((r) => r.broker === "ibkr");
     const lastSyncedAt = rows.reduce<Date | null>(
       (max, r) => (max == null || r.syncedAt > max ? r.syncedAt : max),
       null,
@@ -163,29 +163,27 @@ export const ibkrRouter = createTRPCRouter({
 
     let tradeImport: ImportStats | null = null;
     if (!transient) {
-      // Questrade shares these tables under the "questrade:" accountId
-      // prefix. The legacy env-mode snapshot replaces the WHOLE table, so
-      // it must refuse to run while another broker's rows exist rather
-      // than silently wiping them.
-      const hasQuestradeRows = (
-        await ctx.db.brokerPosition.findMany({ orderBy: [{ symbol: "asc" }] })
-      ).some((r) => r.accountId.startsWith("questrade:"));
-      if (hasQuestradeRows) {
+      // The broker tables are shared by IBKR, Questrade, Futu, Webull and
+      // Longbridge; each row names its broker. The env-mode snapshot replaces
+      // only the IBKR rows, so it can run next to any other broker's data.
+      const bp = ctx.db.brokerPosition;
+      const bt = ctx.db.brokerTrade;
+      const bc = ctx.db.brokerCashFlow;
+      if (!bp.deleteForBroker || !bt.deleteForBroker || !bc.deleteForBroker) {
         throw new TRPCError({
-          code: "PRECONDITION_FAILED",
-          message:
-            "IBKR server-mode sync is disabled while Questrade data is stored (it would wipe it). " +
-            "Sync IBKR from the browser card instead, or disconnect Questrade first.",
+          code: "INTERNAL_SERVER_ERROR",
+          message: "IBKR server-mode sync needs the D1 database binding (not available in this runtime).",
         });
       }
-      // Replace the whole snapshot. Sequential statements: D1 has no
-      // interactive transactions, and these lists are small.
-      await ctx.db.brokerPosition.deleteMany();
-      await ctx.db.brokerTrade.deleteMany();
-      await ctx.db.brokerCashFlow.deleteMany();
+      // Sequential statements: D1 has no interactive transactions, and these
+      // lists are small.
+      await bp.deleteForBroker("ibkr");
+      await bt.deleteForBroker("ibkr");
+      await bc.deleteForBroker("ibkr");
       if (result.positions.length > 0) {
         await ctx.db.brokerPosition.createMany({
           data: result.positions.map((p) => ({
+            broker: "ibkr",
             accountId: p.accountId,
             symbol: p.symbol,
             description: p.description,
@@ -200,6 +198,7 @@ export const ibkrRouter = createTRPCRouter({
       if (result.trades.length > 0) {
         await ctx.db.brokerTrade.createMany({
           data: result.trades.map((t) => ({
+            broker: "ibkr",
             accountId: t.accountId,
             symbol: t.symbol,
             description: t.description,
@@ -219,6 +218,7 @@ export const ibkrRouter = createTRPCRouter({
       if (result.cashFlows.length > 0) {
         await ctx.db.brokerCashFlow.createMany({
           data: result.cashFlows.map((c) => ({
+            broker: "ibkr",
             accountId: c.accountId,
             symbol: c.symbol,
             description: c.description,
@@ -417,12 +417,14 @@ export const ibkrRouter = createTRPCRouter({
    * Per-user browser mode gets analytics inline from `sync` instead.
    */
   analytics: publicProcedure.query(async ({ ctx }) => {
-    const trades = await ctx.db.brokerTrade.findMany({
-      orderBy: [{ tradeDate: "desc" }],
-    });
-    const cashFlows = await ctx.db.brokerCashFlow.findMany({
-      orderBy: [{ dateTime: "desc" }],
-    });
+    // Only IBKR rows: the broker tables also hold Questrade/Futu/Webull/
+    // Longbridge data, which must never be folded into IBKR analytics.
+    const trades = (
+      await ctx.db.brokerTrade.findMany({ orderBy: [{ tradeDate: "desc" }] })
+    ).filter((r) => r.broker === "ibkr");
+    const cashFlows = (
+      await ctx.db.brokerCashFlow.findMany({ orderBy: [{ dateTime: "desc" }] })
+    ).filter((r) => r.broker === "ibkr");
     return analyticsWithNames(trades, cashFlows);
   }),
 });

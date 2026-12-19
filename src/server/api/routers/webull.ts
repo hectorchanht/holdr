@@ -80,20 +80,20 @@ async function deleteWebullRows(db: AppDb, userPrefix: string): Promise<void> {
   const bp = db.brokerPosition;
   const bt = db.brokerTrade;
   const bc = db.brokerCashFlow;
-  if (!bp.deleteByAccountPrefix || !bt.deleteByAccountPrefix || !bc.deleteByAccountPrefix) {
+  if (!bp.deleteForBroker || !bt.deleteForBroker || !bc.deleteForBroker) {
     throw new TRPCError({
       code: "INTERNAL_SERVER_ERROR",
       message: "Webull sync needs the D1 database binding (not available in this runtime).",
     });
   }
   // Bound calls — the methods stay attached to their table objects.
-  await bp.deleteByAccountPrefix(userPrefix);
-  await bt.deleteByAccountPrefix(userPrefix);
-  await bc.deleteByAccountPrefix(userPrefix);
+  await bp.deleteForBroker("webull", userPrefix);
+  await bt.deleteForBroker("webull", userPrefix);
+  await bc.deleteForBroker("webull", userPrefix);
 }
 
-const wbRows = <T extends { accountId: string }>(rows: T[], userPrefix: string): T[] =>
-  rows.filter((r) => r.accountId.startsWith(userPrefix));
+const wbRows = <T extends { broker: string; accountId: string }>(rows: T[], userPrefix: string): T[] =>
+  rows.filter((r) => r.broker === "webull" && r.accountId.startsWith(userPrefix));
 
 function errMessage(e: unknown): string {
   // Never leak credentials into error messages.
@@ -280,6 +280,7 @@ export const webullRouter = createTRPCRouter({
       if (syncPositions.length > 0) {
         await ctx.db.brokerPosition.createMany({
           data: syncPositions.map((p) => ({
+            broker: "webull",
             accountId: wbAccountId(userId, accountId),
             symbol: p.symbol,
             description: null,
@@ -293,6 +294,7 @@ export const webullRouter = createTRPCRouter({
       if (trades.length > 0) {
         await ctx.db.brokerTrade.createMany({
           data: trades.map((t) => ({
+            broker: "webull",
             accountId: wbAccountId(userId, accountId),
             symbol: normalizeWebullSymbol(t.symbol),
             description: null,

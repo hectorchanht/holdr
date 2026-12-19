@@ -12,6 +12,7 @@ interface Txn {
   fees: number | null;
   executedAt: Date;
   externalId: string | null;
+  source: string;
 }
 
 function mockDb(allTxns: Txn[]) {
@@ -24,8 +25,12 @@ function mockDb(allTxns: Txn[]) {
   };
   const db = {
     transaction: {
-      findMany: async (args: { where: { symbol: string } }) =>
-        allTxns.filter((t) => t.symbol === args.where.symbol),
+      findMany: async (args: { where: { symbol: string; source?: string } }) =>
+        allTxns.filter(
+          (t) =>
+            t.symbol === args.where.symbol &&
+            (args.where.source == null || t.source === args.where.source),
+        ),
     },
     holding: {
       deleteMany: async (args: unknown) => {
@@ -58,12 +63,13 @@ const txn = (
   fees,
   executedAt: new Date("2026-01-01T12:00:00Z"),
   externalId: null,
+  source: "manual",
 });
 
 describe("recomputeHolding average-cost basis", () => {
   it("folds buy price and fees into avgCost", async () => {
     const { db, state } = mockDb([txn("AAPL", "BUY", 10, 100, 10)]);
-    await recomputeHolding(db, "AAPL");
+    await recomputeHolding(db, "manual", "AAPL");
     expect(state.deleted).toHaveLength(0);
     // (10 × 100 + 10) / 10 = 101
     expect(state.upserted!.create.quantity).toBe(10);
@@ -75,7 +81,7 @@ describe("recomputeHolding average-cost basis", () => {
       txn("AAPL", "BUY", 10, 100, 10),
       txn("AAPL", "SELL", 4, 150, 0),
     ]);
-    await recomputeHolding(db, "AAPL");
+    await recomputeHolding(db, "manual", "AAPL");
     // costBasis 1010 − 1010 × 0.4 = 606; avgCost stays 101
     expect(state.upserted!.create.quantity).toBe(6);
     expect(state.upserted!.create.avgCost).toBeCloseTo(101, 10);
@@ -90,14 +96,14 @@ describe("recomputeHolding average-cost basis", () => {
       txn("AAPL", "BUY", 5, 10),
       txn("AAPL", "SELL", 5, 12),
     ]);
-    await recomputeHolding(db, "AAPL");
+    await recomputeHolding(db, "manual", "AAPL");
     expect(state.deleted).toHaveLength(1);
     expect(state.upserted).toBeNull();
   });
 
   it("throws on oversell (sell exceeds logged holding)", async () => {
     const { db } = mockDb([txn("AAPL", "BUY", 2, 10), txn("AAPL", "SELL", 3, 10)]);
-    await expect(recomputeHolding(db, "AAPL")).rejects.toThrow(/Cannot sell/);
+    await expect(recomputeHolding(db, "manual", "AAPL")).rejects.toThrow(/Cannot sell/);
   });
 
   it("per-position costs reconcile to the portfolio total", async () => {
@@ -106,7 +112,7 @@ describe("recomputeHolding average-cost basis", () => {
     const totals = new Map<string, number>();
     for (const symbol of ["AAPL", "MSFT"]) {
       const { db, state } = mockDb(txns);
-      await recomputeHolding(db, symbol);
+      await recomputeHolding(db, "manual", symbol);
       totals.set(
         symbol,
         state.upserted!.create.quantity * state.upserted!.create.avgCost,
@@ -305,6 +311,7 @@ describe("mergeCurveLegs opening balances", () => {
 
 describe("importIbkrTrades tombstones (deleted trades stay deleted)", () => {
   interface Stone {
+    source: string;
     symbol: string;
     type: string;
     quantity: number;
@@ -346,6 +353,7 @@ describe("importIbkrTrades tombstones (deleted trades stay deleted)", () => {
   it("skips a trade whose externalId was tombstoned", async () => {
     const { db, inserted } = importDb([
       {
+        source: "ibkr",
         symbol: "AAPL",
         type: "BUY",
         quantity: 10,
@@ -360,9 +368,12 @@ describe("importIbkrTrades tombstones (deleted trades stay deleted)", () => {
     expect(stats.duplicatesSkipped).toBe(1);
   });
 
-  it("skips a manually-deleted trade that matches by fields (no externalId)", async () => {
+  it("a manual tombstone never blocks an IBKR trade (separate sub-ledgers)", async () => {
+    // Before 2026-12-19 a deleted hand-logged trade with the same economics
+    // suppressed the IBKR import — a cross-platform blend (canon §A).
     const { db, inserted } = importDb([
       {
+        source: "manual",
         symbol: "AAPL",
         type: "BUY",
         quantity: 10,
@@ -371,11 +382,10 @@ describe("importIbkrTrades tombstones (deleted trades stay deleted)", () => {
         externalId: null,
       },
     ]);
-    // Different IBKR transaction id, same economics — must not resurrect.
     const stats = await importIbkrTrades(db, [trade({ transactionId: "txn-9" })], []);
-    expect(inserted).toHaveLength(0);
-    expect(stats.imported).toBe(0);
-    expect(stats.duplicatesSkipped).toBe(1);
+    expect(inserted).toHaveLength(1);
+    expect(stats.imported).toBe(1);
+    expect(inserted[0]).toMatchObject({ source: "ibkr", externalId: "ibkr:txn-9" });
   });
 
   it("still imports a trade that was never deleted", async () => {

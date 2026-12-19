@@ -235,10 +235,11 @@ function mockDb() {
   const tradeRows: Record<string, unknown>[] = [];
   const db = {
     brokerPosition: {
-      deleteByAccountPrefix: async (prefix: string) => {
+      deleteForBroker: async (broker: string, prefix = "") => {
         let n = 0;
         for (let i = positionRows.length - 1; i >= 0; i--) {
-          if ((positionRows[i]!.accountId as string).startsWith(prefix)) {
+          const r = positionRows[i]!;
+          if (r.broker === broker && (r.accountId as string).startsWith(prefix)) {
             positionRows.splice(i, 1);
             n++;
           }
@@ -251,10 +252,11 @@ function mockDb() {
       },
     },
     brokerTrade: {
-      deleteByAccountPrefix: async (prefix: string) => {
+      deleteForBroker: async (broker: string, prefix = "") => {
         let n = 0;
         for (let i = tradeRows.length - 1; i >= 0; i--) {
-          if ((tradeRows[i]!.accountId as string).startsWith(prefix)) {
+          const r = tradeRows[i]!;
+          if (r.broker === broker && (r.accountId as string).startsWith(prefix)) {
             tradeRows.splice(i, 1);
             n++;
           }

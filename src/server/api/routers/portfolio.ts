@@ -39,16 +39,18 @@ import {
   recomputeHolding,
 } from "~/server/ibkr-import";
 import { type AppDb } from "~/server/db";
+import { asLedgerSource, type LedgerSource } from "~/server/d1db";
 
 /**
  * Portfolio domain.
  *
  * The transaction log is the source of truth: every buy/sell (or deletion)
  * recomputes the affected Holding from scratch, so positions can never drift
- * out of sync with the log. IBKR Flex syncs merge their trades into this
- * same log (source="ibkr", see ~/server/ibkr-import.ts) instead of living in
- * a separate display — so a sell in the brokerage updates holdings and cost
- * basis like any hand-logged trade.
+ * out of sync with the log. IBKR Flex syncs import their trades into the
+ * log as their own sub-ledger (source="ibkr", see ~/server/ibkr-import.ts):
+ * holdings are keyed by (source, symbol), never folded across platforms,
+ * and buildSummary joins the platforms explicitly (canon Dawn-App-Playbook
+ * §A "Platform data stays separated").
  *
  * Live prices are fetched server-side (see ~/server/market.ts) and cached
  * briefly — the client never calls the quote providers directly.
@@ -78,6 +80,15 @@ const summaryInput = z.object({
 
 const DAY_MS = 86_400_000;
 
+/** Platform of a restored backup row: stated, else inferred from an IBKR key. */
+function backupSource(t: {
+  source?: string;
+  externalId?: string | null;
+}): LedgerSource {
+  if (t.source) return asLedgerSource(t.source);
+  return t.externalId?.startsWith("ibkr:") ? "ibkr" : "manual";
+}
+
 /**
  * Record a tombstone for a transaction BEFORE it is deleted. IBKR auto-sync
  * re-imports any trade whose externalId is missing from the log — without
@@ -87,6 +98,7 @@ const DAY_MS = 86_400_000;
 async function tombstoneTransaction(
   db: AppDb,
   t: {
+    source: string;
     symbol: string;
     type: string;
     quantity: number;
@@ -95,7 +107,10 @@ async function tombstoneTransaction(
     externalId: string | null;
   },
 ) {
-  const stones = await db.deletedTransaction.findMany();
+  const source = asLedgerSource(t.source);
+  const stones = (await db.deletedTransaction.findMany()).filter(
+    (s) => s.source === source,
+  );
   if (t.externalId) {
     if (stones.some((s) => s.externalId === t.externalId)) return;
   } else {
@@ -115,6 +130,7 @@ async function tombstoneTransaction(
   }
   await db.deletedTransaction.create({
     data: {
+      source,
       symbol: t.symbol,
       type: t.type,
       quantity: t.quantity,
@@ -175,6 +191,11 @@ export interface HoldingRow {
   source: "manual" | "broker";
   /** Source label for broker rows ("IBKR", "COINBASE", "BINANCE"); null for manual. */
   brokerLabel: string | null;
+  /**
+   * Transaction-log sub-ledger behind this row ("manual" | "ibkr"), so its
+   * trades can be reviewed and deleted; null for a broker snapshot row.
+   */
+  ledger: LedgerSource | null;
 }
 
 export interface Summary {
@@ -220,12 +241,24 @@ async function buildSummary(
   brokerPositions: z.infer<typeof brokerPositionInput>[],
 ): Promise<Summary> {
   const holdings = await ctx.db.holding.findMany({ orderBy: { symbol: "asc" } });
-  // Canonicalized: IBKR reports "700" where a manual entry says "0700.HK".
-  const manualSymbols = new Set(holdings.map((h) => canonicalSymbol(h.symbol)));
-  // The manual log wins on overlap — the same symbol must never be
-  // double-counted in both the manual portfolio and the broker snapshot.
+  // Explicit platform join (canon Dawn-App-Playbook §A): every Holding row
+  // belongs to one platform's sub-ledger and is shown under that platform.
+  // A broker snapshot row is replaced only by the SAME platform's log row
+  // (IBKR log-derived holding wins over the IBKR snapshot: it carries the
+  // reconciled cost basis). Rows of different platforms are never folded or
+  // hidden — a ticker held by hand and at IBKR shows twice, labelled, and
+  // the dashboard flags the overlap.
+  const ledgerSymbols = new Set(
+    holdings
+      .filter((h) => h.source === "ibkr")
+      .map((h) => canonicalSymbol(h.symbol)),
+  );
   const broker = brokerPositions.filter(
-    (b) => !manualSymbols.has(canonicalSymbol(b.symbol)),
+    (b) =>
+      !(
+        (b.label ?? "IBKR").toUpperCase() === "IBKR" &&
+        ledgerSymbols.has(canonicalSymbol(b.symbol))
+      ),
   );
 
   // Crypto-exchange positions are NEVER priced by the stock quote feed: a
@@ -278,8 +311,10 @@ async function buildSummary(
           ? (totalPL / costBasis) * 100
           : null,
       weightPct: null, // filled below once portfolio value is known
-      source: "manual" as const,
-      brokerLabel: null,
+      ...(h.source === "manual"
+        ? { source: "manual" as const, brokerLabel: null }
+        : { source: "broker" as const, brokerLabel: h.source.toUpperCase() }),
+      ledger: asLedgerSource(h.source),
     };
   });
 
@@ -323,6 +358,7 @@ async function buildSummary(
       weightPct: null,
       source: "broker" as const,
       brokerLabel: b.label ?? null,
+      ledger: null,
     });
   }
 
@@ -953,17 +989,19 @@ export const portfolioRouter = createTRPCRouter({
           fees: input.fees,
           executedAt: input.executedAt,
           note: input.note ? input.note : undefined,
+          source: "manual",
         },
       });
-      // Throws BAD_REQUEST if a sell exceeds the held quantity.
-      await recomputeHolding(db, input.symbol);
+      // Throws BAD_REQUEST if a sell exceeds the manual holding (a manual
+      // sell never draws on IBKR shares — separate sub-ledgers).
+      await recomputeHolding(db, "manual", input.symbol);
 
       // Backfill the company name from the quote feed when we learn it.
       try {
         const quote = await getQuote(input.symbol);
         if (quote.name) {
           await db.holding.updateMany({
-            where: { symbol: input.symbol, name: null },
+            where: { symbol: input.symbol, source: "manual", name: null },
             data: { name: quote.name },
           });
         }
@@ -1027,7 +1065,7 @@ export const portfolioRouter = createTRPCRouter({
       // row and the user's delete is silently undone.
       await tombstoneTransaction(db, existing);
       await db.transaction.delete({ where: { id: input.id } });
-      await recomputeHolding(db, existing.symbol);
+      await recomputeHolding(db, asLedgerSource(existing.source), existing.symbol);
       return { ok: true };
     }),
 
@@ -1067,26 +1105,37 @@ export const portfolioRouter = createTRPCRouter({
         },
       });
       // Throws BAD_REQUEST if the edited sell exceeds the held quantity.
-      await recomputeHolding(ctx.db, existing.symbol);
+      await recomputeHolding(ctx.db, asLedgerSource(existing.source), existing.symbol);
       return { ok: true };
     }),
 
-  /** Delete a holding AND its entire transaction history for that symbol. */
+  /**
+   * Delete one platform's holding AND its transaction history for that
+   * symbol. `source` names the platform; the other platform's rows of the
+   * same ticker are untouched. Without `source` (older clients) every
+   * platform's rows for the symbol go.
+   */
   deleteHolding: publicProcedure
-    .input(z.object({ symbol: symbolSchema }))
+    .input(
+      z.object({
+        symbol: symbolSchema,
+        source: z.enum(["manual", "ibkr"]).optional(),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       // Sequential, not an interactive $transaction (unsupported on D1).
       // Tombstone every row first — otherwise the next IBKR auto-sync
       // re-imports the whole history and the delete is silently undone.
+      const where = { symbol: input.symbol, source: input.source };
       const rows = await ctx.db.transaction.findMany({
-        where: { symbol: input.symbol },
+        where,
         orderBy: [{ executedAt: "asc" }],
       });
       for (const r of rows) {
         await tombstoneTransaction(ctx.db, r);
       }
-      await ctx.db.transaction.deleteMany({ where: { symbol: input.symbol } });
-      await ctx.db.holding.deleteMany({ where: { symbol: input.symbol } });
+      await ctx.db.transaction.deleteMany({ where });
+      await ctx.db.holding.deleteMany({ where });
       return { ok: true };
     }),
 
@@ -1138,7 +1187,14 @@ export const portfolioRouter = createTRPCRouter({
             fees: z.number().optional(),
             executedAt: z.union([z.string(), z.date()]),
             note: z.string().nullable().optional(),
-            source: z.string().optional(),
+            // Backups before 2026-12-19 may omit it: those rows are manual
+            // unless they carry an IBKR externalId.
+            source: z
+              .string()
+              .optional()
+              .refine((v) => v === undefined || v === "manual" || v === "ibkr", {
+                message: 'source must be "manual" or "ibkr"',
+              }),
             externalId: z.string().nullable().optional(),
           }),
         ),
@@ -1186,14 +1242,19 @@ export const portfolioRouter = createTRPCRouter({
             fees: t.fees ?? 0,
             executedAt: t.executedAt,
             note: t.note ?? null,
-            source: t.source ?? "manual",
+            source: backupSource(t),
             externalId: t.externalId ?? null,
           },
         });
       }
-      // Holdings are recomputed from transactions via recomputeHolding
+      // Holdings are recomputed per (source, symbol) from the restored log.
+      const keys = new Map<string, { source: LedgerSource; symbol: string }>();
       for (const t of input.transactions) {
-        await recomputeHolding(ctx.db, t.symbol);
+        const source = backupSource(t);
+        keys.set(`${source}:${t.symbol}`, { source, symbol: t.symbol });
+      }
+      for (const k of keys.values()) {
+        await recomputeHolding(ctx.db, k.source, k.symbol);
       }
       // Restore price alerts (v3, logged-in users only).
       let alertsRestored = 0;
@@ -1254,24 +1315,17 @@ export const portfolioRouter = createTRPCRouter({
         await ctx.db.transaction.delete({ where: { id: t.id } });
       }
       const failed: string[] = [];
-      if (input.includeIbkr) {
-        const holdings = await ctx.db.holding.findMany({
-          orderBy: { symbol: "asc" },
+      // Holdings are per platform: a manual clear removes only manual
+      // holdings (IBKR holdings stay — their log is untouched); a full
+      // reset clears every platform.
+      const holdings = await ctx.db.holding.findMany({
+        orderBy: { symbol: "asc" },
+      });
+      for (const h of holdings) {
+        if (!input.includeIbkr && h.source !== "manual") continue;
+        await ctx.db.holding.deleteMany({
+          where: { symbol: h.symbol, source: asLedgerSource(h.source) },
         });
-        for (const h of holdings) {
-          await ctx.db.holding.deleteMany({ where: { symbol: h.symbol } });
-        }
-      } else {
-        // Delete ALL holdings in the manual section — the user asked to
-        // clear them and rebuild from IBKR full history afterwards.
-        // (Recomputing from the current incomplete log would just resurrect
-        // the same stale rows.)
-        const holdings = await ctx.db.holding.findMany({
-          orderBy: { symbol: "asc" },
-        });
-        for (const h of holdings) {
-          await ctx.db.holding.deleteMany({ where: { symbol: h.symbol } });
-        }
       }
       return { deletedTrades: doomed.length, failed };
     }),

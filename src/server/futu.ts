@@ -141,7 +141,7 @@ export interface FutuIngestSummary {
  * Questrade sync): each account's existing rows are deleted, then the fresh
  * snapshot is inserted. Idempotent — re-running a sync changes nothing.
  *
- * Requires the D1 binding (deleteByAccountPrefix); throws a clear error
+ * Requires the D1 binding (deleteForBroker); throws a clear error
  * when the scoped delete is unavailable (e.g. local Prisma dev client).
  */
 export async function ingestFutuPayload(
@@ -152,8 +152,8 @@ export async function ingestFutuPayload(
   const bp = db.brokerPosition;
   const bt = db.brokerTrade;
   if (
-    typeof bp?.deleteByAccountPrefix !== "function" ||
-    typeof bt?.deleteByAccountPrefix !== "function"
+    typeof bp?.deleteForBroker !== "function" ||
+    typeof bt?.deleteForBroker !== "function"
   ) {
     throw new Error(
       "Futu ingest requires the D1 binding (scoped delete unavailable).",
@@ -169,12 +169,13 @@ export async function ingestFutuPayload(
 
   for (const acct of payload.accounts) {
     const key = futuAccountKey(userId, acct.accountId);
-    await bp.deleteByAccountPrefix(key);
-    await bt.deleteByAccountPrefix(key);
+    await bp.deleteForBroker("futu", key);
+    await bt.deleteForBroker("futu", key);
 
     if (acct.positions.length > 0) {
       await db.brokerPosition.createMany({
         data: acct.positions.map((p) => ({
+          broker: "futu",
           accountId: key,
           symbol: p.symbol,
           description: p.name ?? null,
@@ -188,6 +189,7 @@ export async function ingestFutuPayload(
     if (acct.trades.length > 0) {
       await db.brokerTrade.createMany({
         data: acct.trades.map((t) => ({
+          broker: "futu",
           accountId: key,
           symbol: t.symbol,
           description: t.orderId ? `Futu order ${t.orderId}` : null,

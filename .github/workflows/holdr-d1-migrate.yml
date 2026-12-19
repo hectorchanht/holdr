@@ -81,9 +81,6 @@ jobs:
           if [ "${{ steps.devpre.outputs.migrated }}" = "true" ]; then echo "::notice::production already migrated"; echo "apply=false" >> "$GITHUB_OUTPUT"
           elif grep -qx "$MIGRATION" prisma/d1-apply.txt 2>/dev/null; then echo "apply=true" >> "$GITHUB_OUTPUT"
           else echo "::notice::dev copy only — $MIGRATION not listed in prisma/d1-apply.txt"; echo "apply=false" >> "$GITHUB_OUTPUT"; fi
-      - name: Build worker (before touching production, so a build failure changes nothing)
-        if: steps.gate.outputs.apply == 'true'
-        run: npx opennextjs-cloudflare build
       - name: Production — rollback bookmark, apply, verify
         if: steps.gate.outputs.apply == 'true'
         run: |
@@ -91,6 +88,12 @@ jobs:
           node scripts/d1-platform-separation.mjs pre --remote > "$RUNNER_TEMP/prodpre.json"
           npx wrangler d1 execute stonk-go-db --remote --yes --file "prisma/migrations/$MIGRATION/migration.sql" > /dev/null
           node scripts/d1-platform-separation.mjs post --remote --pre "$RUNNER_TEMP/prodpre.json" > /dev/null
-      - name: Deploy worker (same commit as the schema)
+      # Workers Builds also deploys this commit on push; building after the
+      # schema change keeps the old-code/new-schema window short, and this
+      # deploy guarantees code and schema end on the same commit even when
+      # Workers Builds fails.
+      - name: Build + deploy worker (same commit as the schema)
         if: steps.gate.outputs.apply == 'true'
-        run: npx opennextjs-cloudflare deploy
+        run: |
+          npx opennextjs-cloudflare build
+          npx opennextjs-cloudflare deploy
