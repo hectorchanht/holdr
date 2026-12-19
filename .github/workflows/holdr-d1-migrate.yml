@@ -55,7 +55,10 @@ jobs:
           # One annotation per message (GitHub caps annotations per step); %0A = newline.
           shape=$(grep -oE '^(CREATE TABLE|CREATE INDEX|CREATE UNIQUE INDEX|PRAGMA|INSERT INTO) ("?[A-Za-z_0-9]+"?)?' "$RUNNER_TEMP/prod.sql" | sort | uniq -c | awk '{$1=$1};1' | paste -sd'|' -)
           echo "::notice title=export shape::$(stat -c %s "$RUNNER_TEMP/prod.sql") bytes | $shape"
-          if ! npx wrangler d1 execute stonk-go-db --local --file "$RUNNER_TEMP/prod.sql" > "$RUNNER_TEMP/load.out" 2>&1; then
+          # The export creates child tables before "User"; load with FK checks off
+          # (later executes open a new connection, FK checks back on).
+          { echo 'PRAGMA foreign_keys=OFF;'; cat "$RUNNER_TEMP/prod.sql"; } > "$RUNNER_TEMP/load.sql"
+          if ! npx wrangler d1 execute stonk-go-db --local --file "$RUNNER_TEMP/load.sql" > "$RUNNER_TEMP/load.out" 2>&1; then
             err=$(sed -E "s/'[^']*'/'…'/g" "$RUNNER_TEMP/load.out" | grep -vE '^\s*$|wrangler [0-9]|───|Resource location|remote|Executing on local' | tail -15 | cut -c1-300 | paste -sd'|' -)
             echo "::error title=local load::$err"
             exit 1
