@@ -1,0 +1,186 @@
+{
+ "_doc": "Declared browser stores for the platform-separation gate (agent-board tools/platform-separation, canon Dawn-App-Playbook §A). The gate finds every localStorage/IndexedDB/KV store in shipped code and checks it against this list both ways (undeclared or stale = the holdr surface goes red). Verdict per store: ok <why>, single=<platform>, or source. The Prisma/D1 schema is judged from its own files. Run: node ~/agent-board/tools/platform-separation/gate.js check . Dawn shared-layer stores (dawn-analytics, sponsored strip) are declared once in agent-board tools/platform-separation/shared-stores.json, not here.",
+ "stores": [
+  {
+   "kind": "localStorage",
+   "name": "holdr.ibkr.snapshot",
+   "file": "src/app/_components/broker.tsx",
+   "single": "ibkr"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.qt.snapshot",
+   "file": "src/app/_components/questrade.tsx",
+   "single": "questrade"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.wb.snapshot",
+   "file": "src/app/_components/webull.tsx",
+   "single": "webull"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.exchange.coinbase.snapshot",
+   "file": "src/app/_components/exchanges.tsx",
+   "single": "coinbase"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.exchange.binance.snapshot",
+   "file": "src/app/_components/exchanges.tsx",
+   "single": "binance"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.exchange.kraken.snapshot",
+   "file": "src/app/_components/exchanges.tsx",
+   "single": "kraken"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.ai-chat-history",
+   "ok": "AI chat transcript text (last 20 turns), not records; numbers quoted come from the Holding view, tracked as PS3:Holding<-Transaction"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.ai.*",
+   "ok": "AI insight text cache per prompt key, not records; same Holding-view caveat as the chat"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.ai-chat-prefill",
+   "ok": "one-shot question text, removed after read"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.ai-chat-settings",
+   "ok": "AI provider preferences and key"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.ai-locale",
+   "ok": "AI reply language"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.ibkr.cooldownUntil",
+   "ok": "rate-limit timestamp"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.ibkr.creds",
+   "ok": "IBKR connection config, not records"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.binance.creds",
+   "ok": "Binance API key config, not records"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.qt.refreshToken",
+   "ok": "Questrade refresh token, config"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.fx.usd",
+   "ok": "public FX rate cache"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.currency",
+   "ok": "display currency preference"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.holdings.showNames",
+   "ok": "UI toggle"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.holdings.columns",
+   "ok": "column visibility preference"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.brokers.selected",
+   "ok": "selected broker tab"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.crypto.selected",
+   "ok": "selected exchange tab"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.pnl.period",
+   "ok": "P&L period preference"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.fi-settings.v1",
+   "ok": "FI calculator inputs typed by the user"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.fi-goals.v1",
+   "ok": "FI goals typed by the user"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.locale",
+   "ok": "UI language"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.snapshot.state",
+   "ok": "once-a-day recorder flag {date, broker: boolean}"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.pricealert-sort",
+   "ok": "sort mode"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.alert-threshold",
+   "ok": "alert threshold number"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.alert-sort",
+   "ok": "sort mode"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.alert-dismissed",
+   "ok": "dismiss time per alert id (symbol), UI state"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.setup.*",
+   "ok": "setup-guide progress per step"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.ui.collapsed.*",
+   "ok": "collapsed-panel UI state"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.tablesort.*",
+   "ok": "table sort preference"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.tabletools.*",
+   "ok": "table tool preference"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.dashboard-layout.v2",
+   "ok": "widget layout"
+  }
+ ]
+}
