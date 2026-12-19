@@ -52,10 +52,12 @@ jobs:
         # On failure, surface wrangler's error with every quoted literal
         # blanked (public repo: no row data in annotations).
         run: |
-          ls -l "$RUNNER_TEMP/prod.sql" | awk '{print "::notice title=export size::" $5 " bytes"}'
-          grep -oE '^(CREATE TABLE|CREATE INDEX|CREATE UNIQUE INDEX|PRAGMA|INSERT INTO) ("?[A-Za-z_0-9]+"?)?' "$RUNNER_TEMP/prod.sql" | sort | uniq -c | sed 's/^/::notice title=export shape::/' | head -60
+          # One annotation per message (GitHub caps annotations per step); %0A = newline.
+          shape=$(grep -oE '^(CREATE TABLE|CREATE INDEX|CREATE UNIQUE INDEX|PRAGMA|INSERT INTO) ("?[A-Za-z_0-9]+"?)?' "$RUNNER_TEMP/prod.sql" | sort | uniq -c | awk '{$1=$1};1' | paste -sd'|' -)
+          echo "::notice title=export shape::$(stat -c %s "$RUNNER_TEMP/prod.sql") bytes | $shape"
           if ! npx wrangler d1 execute stonk-go-db --local --file "$RUNNER_TEMP/prod.sql" > "$RUNNER_TEMP/load.out" 2>&1; then
-            sed -E "s/'[^']*'/'…'/g" "$RUNNER_TEMP/load.out" | tail -25 | sed 's/^/::error title=local load::/'
+            err=$(sed -E "s/'[^']*'/'…'/g" "$RUNNER_TEMP/load.out" | grep -vE '^\s*$|wrangler [0-9]|───|Resource location|remote|Executing on local' | tail -15 | cut -c1-300 | paste -sd'|' -)
+            echo "::error title=local load::$err"
             exit 1
           fi
       - name: Dev copy — pre snapshot
