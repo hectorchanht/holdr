@@ -49,7 +49,15 @@ jobs:
       - name: Export production D1 (read-only)
         run: npx wrangler d1 export stonk-go-db --remote --output "$RUNNER_TEMP/prod.sql"
       - name: Dev copy — load into local D1
-        run: npx wrangler d1 execute stonk-go-db --local --file "$RUNNER_TEMP/prod.sql" > /dev/null
+        # On failure, surface wrangler's error with every quoted literal
+        # blanked (public repo: no row data in annotations).
+        run: |
+          ls -l "$RUNNER_TEMP/prod.sql" | awk '{print "::notice title=export size::" $5 " bytes"}'
+          grep -oE '^(CREATE TABLE|CREATE INDEX|CREATE UNIQUE INDEX|PRAGMA|INSERT INTO) ("?[A-Za-z_0-9]+"?)?' "$RUNNER_TEMP/prod.sql" | sort | uniq -c | sed 's/^/::notice title=export shape::/' | head -60
+          if ! npx wrangler d1 execute stonk-go-db --local --file "$RUNNER_TEMP/prod.sql" > "$RUNNER_TEMP/load.out" 2>&1; then
+            sed -E "s/'[^']*'/'…'/g" "$RUNNER_TEMP/load.out" | tail -25 | sed 's/^/::error title=local load::/'
+            exit 1
+          fi
       - name: Dev copy — pre snapshot
         id: devpre
         run: |
