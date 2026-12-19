@@ -136,7 +136,7 @@ describe("platform-separation migration (seeded mixed rows)", () => {
     const inputs = all(db, `SELECT "source","symbol" FROM "Transaction"`);
     const outputs = all(db, `SELECT "source","symbol" FROM "Holding"`);
     for (const o of outputs) {
-      expect(o.source, `${o.symbol}`).toBeTruthy();
+      expect(o.source, String(o.symbol)).toBeTruthy();
       const plats = new Set(
         inputs.filter((r) => r.symbol === o.symbol && r.source === o.source).map((r) => r.source),
       );
