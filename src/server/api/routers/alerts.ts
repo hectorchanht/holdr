@@ -21,7 +21,7 @@ export const alertsRouter = createTRPCRouter({
   /** The caller's alerts, newest first (active and triggered). */
   list: protectedProcedure.query(({ ctx }) =>
     ctx.db.priceAlert.findMany({
-      where: { userId: ctx.session.user.id },
+      where: { userId: ctx.session.user.id, deletedAt: null },
       orderBy: [{ createdAt: "desc" }],
     }),
   ),
@@ -45,7 +45,7 @@ export const alertsRouter = createTRPCRouter({
       }
       // One active alert per symbol+direction: re-creating just moves the target.
       const existing = await ctx.db.priceAlert.findMany({
-        where: { userId: ctx.session.user.id, active: true },
+        where: { userId: ctx.session.user.id, active: true, deletedAt: null },
       });
       const dup = existing.find(
         (a) => a.symbol === input.symbol && a.direction === input.direction,
@@ -73,10 +73,14 @@ export const alertsRouter = createTRPCRouter({
       const row = await ctx.db.priceAlert.findUnique({
         where: { id: input.id },
       });
-      if (!row || row.userId !== ctx.session.user.id) {
+      if (!row || row.userId !== ctx.session.user.id || row.deletedAt) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Alert not found." });
       }
-      await ctx.db.priceAlert.delete({ where: { id: input.id } });
+      // Soft delete (R3): the row stays recoverable; every read filters deletedAt.
+      await ctx.db.priceAlert.update({
+        where: { id: input.id },
+        data: { deletedAt: new Date(), active: false },
+      });
       return { ok: true };
     }),
 });

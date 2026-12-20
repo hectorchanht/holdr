@@ -1155,7 +1155,7 @@ export const portfolioRouter = createTRPCRouter({
       ctx.db.transaction.findMany({ orderBy: [{ executedAt: "desc" }] }),
       userId
         ? ctx.db.priceAlert.findMany({
-            where: { userId },
+            where: { userId, deletedAt: null },
             orderBy: [{ createdAt: "asc" }],
           })
         : Promise.resolve([]),
@@ -1262,10 +1262,15 @@ export const portfolioRouter = createTRPCRouter({
       const userId = session?.user?.id;
       if (userId && session && input.priceAlerts) {
         const aExisting = await ctx.db.priceAlert.findMany({
-          where: { userId },
+          where: { userId, deletedAt: null },
         });
+        // Restore replaces the live set; the replaced alerts are soft-deleted (R3).
+        const now = new Date();
         for (const a of aExisting) {
-          await ctx.db.priceAlert.delete({ where: { id: a.id } });
+          await ctx.db.priceAlert.update({
+            where: { id: a.id },
+            data: { deletedAt: now, active: false },
+          });
         }
         const email = session.user.email ?? "";
         for (const pa of input.priceAlerts) {

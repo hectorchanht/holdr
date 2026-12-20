@@ -37,7 +37,9 @@ export async function GET(req: Request) {
   }
 
   const db = getDb();
-  const alerts = await db.priceAlert.findMany({ where: { active: true } });
+  const alerts = await db.priceAlert.findMany({
+    where: { active: true, deletedAt: null },
+  });
   if (alerts.length === 0) {
     return Response.json({ checked: 0, triggered: [] });
   }

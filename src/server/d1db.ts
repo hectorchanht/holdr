@@ -231,6 +231,8 @@ export interface PriceAlertRow {
   triggeredAt: Date | null;
   lastPrice: number | null;
   createdAt: Date;
+  /** Soft delete (R3): set when the owner removes the alert; reads pass `deletedAt: null`. */
+  deletedAt: Date | null;
 }
 
 export interface PushSubscriptionRow {
@@ -579,7 +581,7 @@ export interface AppDb {
   };
   priceAlert: {
     findMany(args: {
-      where?: { userId?: string; active?: boolean };
+      where?: { userId?: string; active?: boolean; deletedAt?: null };
       orderBy?: Array<{ createdAt?: SortDir }>;
     }): Promise<PriceAlertRow[]>;
     findUnique(args: { where: { id: string } }): Promise<PriceAlertRow | null>;
@@ -599,9 +601,10 @@ export interface AppDb {
         triggeredAt?: Date | null;
         lastPrice?: number | null;
         targetPrice?: number;
+        deletedAt?: Date | null;
       };
     }): Promise<PriceAlertRow>;
-    delete(args: { where: { id: string } }): Promise<PriceAlertRow>;
+    // No delete: alerts soft-delete through update({ data: { deletedAt, active: false } }).
   };
   pushSubscription: {
     findMany(): Promise<PushSubscriptionRow[]>;
@@ -869,6 +872,7 @@ function mapPriceAlert(r: RawRow): PriceAlertRow {
     triggeredAt: r.triggeredAt ? toDate(r.triggeredAt) : null,
     lastPrice: (r.lastPrice as number | null) ?? null,
     createdAt: toDate(r.createdAt),
+    deletedAt: r.deletedAt ? toDate(r.deletedAt) : null,
   };
 }
 
@@ -1796,6 +1800,7 @@ export function createD1Db(d1: D1Database): AppDb {
         conds.push(`"active" = ?`);
         binds.push(args.where.active ? 1 : 0);
       }
+      if (args.where && "deletedAt" in args.where) conds.push(`"deletedAt" IS NULL`);
       let sql = `SELECT * FROM "PriceAlert"`;
       if (conds.length > 0) sql += ` WHERE ${conds.join(" AND ")}`;
       const order = (args.orderBy ?? [])
@@ -1831,6 +1836,7 @@ export function createD1Db(d1: D1Database): AppDb {
         triggeredAt: null,
         lastPrice: null,
         createdAt: new Date(),
+        deletedAt: null,
       };
       await d1
         .prepare(
@@ -1873,6 +1879,10 @@ export function createD1Db(d1: D1Database): AppDb {
         sets.push(`"targetPrice" = ?`);
         binds.push(args.data.targetPrice);
       }
+      if (args.data.deletedAt !== undefined) {
+        sets.push(`"deletedAt" = ?`);
+        binds.push(args.data.deletedAt ? iso(args.data.deletedAt) : null);
+      }
       binds.push(args.where.id);
       await d1
         .prepare(`UPDATE "PriceAlert" SET ${sets.join(", ")} WHERE "id" = ?`)
@@ -1883,19 +1893,6 @@ export function createD1Db(d1: D1Database): AppDb {
         .bind(args.where.id)
         .first();
       if (!row) throw new Error(`PriceAlert ${args.where.id} not found`);
-      return mapPriceAlert(row as unknown as RawRow);
-    },
-
-    delete: async (args) => {
-      const row = await d1
-        .prepare(`SELECT * FROM "PriceAlert" WHERE "id" = ?`)
-        .bind(args.where.id)
-        .first();
-      if (!row) throw new Error(`PriceAlert ${args.where.id} not found`);
-      await d1
-        .prepare(`DELETE FROM "PriceAlert" WHERE "id" = ?`)
-        .bind(args.where.id)
-        .run();
       return mapPriceAlert(row as unknown as RawRow);
     },
   };

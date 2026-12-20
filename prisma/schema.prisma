@@ -92,6 +92,7 @@ model DeletedTransaction {
 // Webull, Longbridge). Every sync replaces only its own broker's rows
 // (scoped by the mandatory broker column).
 model BrokerPosition {
+    // hard-delete: broker snapshot mirror, every sync replaces its own broker's rows; the broker stays the source of truth (R3, conv-575)
     id            String   @id @default(cuid())
     broker        String // "ibkr" | "questrade" | "futu" | "webull" | "longbridge"
     accountId     String
@@ -112,6 +113,7 @@ model BrokerPosition {
 // Trade executions synced from a broker (IBKR Flex Trades section, Questrade,
 // Futu, Webull, Longbridge). Each sync replaces its own broker's set.
 model BrokerTrade {
+    // hard-delete: broker snapshot mirror, every sync replaces its own broker's rows; the broker stays the source of truth (R3, conv-575)
     id              String   @id @default(cuid())
     broker          String // "ibkr" | "questrade" | "futu" | "webull" | "longbridge"
     accountId       String
@@ -137,6 +139,7 @@ model BrokerTrade {
 // Cash movements synced from a broker (IBKR Flex Cash Transactions section,
 // Questrade): dividends, interest, withholding tax, deposits/withdrawals, fees.
 model BrokerCashFlow {
+    // hard-delete: broker snapshot mirror, every sync replaces its own broker's rows; the broker stays the source of truth (R3, conv-575)
     id          String   @id @default(cuid())
     broker      String // "ibkr" | "questrade"
     accountId   String
@@ -157,6 +160,7 @@ model BrokerCashFlow {
 // (delete-then-insert per 365-day window keeps it idempotent).
 // platform-separation: single=ibkr (only the IBKR Flex backfill writes it)
 model BrokerCashFlowHistory {
+    // hard-delete: broker cash-flow mirror, each backfill window is delete-then-insert from IBKR, which stays the source of truth (R3)
     id          String   @id @default(cuid())
     userId      String
     accountId   String
@@ -174,6 +178,7 @@ model BrokerCashFlowHistory {
 
 // Necessary for NextAuth
 model Account {
+    // hard-delete: NextAuth OAuth link holding provider tokens; unlinking must really erase the secret material (R3)
     id                       String  @id @default(cuid())
     userId                   String
     type                     String
@@ -201,6 +206,7 @@ model Session {
 }
 
 model User {
+    // hard-delete: account deletion is an erasure request (GDPR Art. 17); the cascade must really erase the person (R3)
     id            String    @id @default(cuid())
     name          String?
     email         String?   @unique
@@ -235,6 +241,7 @@ model BrokerCredential {
 // SendRequest at 365 days, so full history is fetched one 365-day window
 // per sync, walking backward from the main sync's window. One row per user.
 model BrokerBackfill {
+    // hard-delete: derived backfill cursor rebuilt from the broker; rows go only with the user (account erasure cascade) (R3)
     id            String    @id @default(cuid())
     userId        String    @unique
     // Oldest date (YYYYMMDD) already covered by fetched windows.
@@ -271,6 +278,7 @@ model ExchangeCredential {
 // decimal strings (never floats); valueCents is integer USD cents as text.
 // priceUsd/priceSource/priceAt record which spot price produced the value.
 model ExchangeBalance {
+    // hard-delete: exchange balance mirror, each sync or disconnect replaces it; the exchange stays the source of truth (R3)
     id          String   @id @default(cuid())
     userId      String
     exchange    String   // "coinbase" | "binance"
@@ -297,6 +305,7 @@ model ExchangeBalance {
 // One row per exchange sync: totals + reconciliation outcome, so the
 // dashboard can show the last sync state without re-hitting the exchange.
 model ExchangeSync {
+    // hard-delete: append-only sync log, never deleted in code; rows go only with the user (account erasure cascade) (R3)
     id          String   @id @default(cuid())
     userId      String
     exchange    String   // "coinbase" | "binance"
@@ -385,9 +394,11 @@ model PriceAlert {
     triggeredAt DateTime?
     lastPrice   Float?
     createdAt   DateTime  @default(now())
+    deletedAt   DateTime? // soft delete (R3, conv-575): removing an alert stamps this; reads filter deletedAt null
 
     @@index([userId])
     @@index([active])
+    @@index([userId, deletedAt])
 }
 
 // Web Push subscriptions for browser notifications.

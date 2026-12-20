@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
 
     // Get active price alerts
     const alerts = await db.priceAlert.findMany({
-      where: { active: true },
+      where: { active: true, deletedAt: null },
     });
     if (alerts.length === 0) {
       return NextResponse.json({ checked: 0 });
