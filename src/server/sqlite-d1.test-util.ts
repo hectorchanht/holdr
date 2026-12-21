@@ -24,5 +24,9 @@ export function d1Shim(db: DatabaseSync): D1Database {
       run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
     };
   };
-  return { prepare: (sql: string) => stmt(sql) } as unknown as D1Database;
+  return {
+    prepare: (sql: string) => stmt(sql),
+    // In order, but not atomic like real D1: do not test rollback with it.
+    batch: (stmts: ReturnType<typeof stmt>[]) => Promise.all(stmts.map((s) => s.run())),
+  } as unknown as D1Database;
 }
