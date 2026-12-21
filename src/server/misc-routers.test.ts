@@ -1,0 +1,141 @@
+/** AI chat, web-push and top-picks endpoints, and the tRPC request context. */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const h = vi.hoisted(() => ({
+  chat: vi.fn(), session: vi.fn(), quotes: vi.fn(), env: null as Record<string, unknown> | null,
+}));
+
+// tRPC reads this at import: outside production it adds 100-500 ms per call.
+vi.hoisted(() => vi.stubEnv("NODE_ENV", "production"));
+vi.mock("server-only", () => ({}));
+vi.mock("@opennextjs/cloudflare", () => ({
+  getCloudflareContext: () => {
+    if (!h.env) throw new Error("no context");
+    return { env: h.env };
+  },
+}));
+vi.mock("~/server/auth", () => ({ getServerAuthSession: h.session }));
+vi.mock("~/server/db", () => ({ getDb: () => "db" }));
+vi.mock("~/server/ai-chat", () => ({ chat: h.chat }));
+vi.mock("~/server/toppicks/holdr", async () => ({
+  ...(await vi.importActual<object>("~/server/toppicks/holdr")),
+  quotesForSymbols: h.quotes,
+}));
+
+import { GET as topPicks } from "~/app/api/top-picks/crypto/route";
+import { aiRouter } from "./api/routers/ai";
+import { pushRouter } from "./api/routers/push";
+import { createCallerFactory, createTRPCContext } from "./api/trpc";
+import { createD1Db, type AppDb } from "./d1db";
+import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
+
+const ctx = (db?: AppDb) => ({ db, session: null, headers: new Headers() }) as never;
+
+beforeEach(() => {
+  h.chat.mockReset();
+  h.session.mockReset().mockResolvedValue(null);
+  h.quotes.mockReset().mockResolvedValue({ items: [], status: "fresh" });
+  h.env = null;
+  vi.spyOn(console, "log").mockImplementation(() => undefined);
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+
+describe("ai.chat", () => {
+  const api = createCallerFactory(aiRouter)(ctx());
+  const input = {
+    question: "q", locale: "en", provider: "openai", apiKey: "sk-user",
+    portfolio: {
+      positions: [], recentTrades: [], locale: "en",
+      totals: { marketValue: 1, dayPL: null, totalPL: null, totalPLPct: null },
+    },
+  };
+
+  it("fills in defaults and passes the caller's key through", async () => {
+    h.chat.mockResolvedValue({ text: "hi" });
+    expect(await api.chat(input)).toEqual({ text: "hi" });
+    expect(h.chat).toHaveBeenCalledWith(expect.objectContaining({
+      apiKey: "sk-user", history: [], tone: "analyst", length: "medium", maxTokens: 1000, temperature: 0.7,
+    }));
+  });
+
+  it.each([
+    ["no-binding", "AI_UNAVAILABLE"],
+    ["openai-needs-key", "NEEDS_API_KEY"],
+    ["anthropic-529: overloaded", "PROVIDER_ERROR: anthropic-529: overloaded"],
+    ["TypeError at /srv/internal.js", "AI_ERROR"],
+  ])("maps %s to the code the UI explains", async (thrown, shown) => {
+    h.chat.mockRejectedValue(new Error(thrown));
+    const err = (await api.chat(input).catch((e: unknown) => e)) as Error;
+    expect(err.message).toBe(shown);
+  });
+
+  it("refuses oversized questions and token budgets before calling a provider", async () => {
+    await expect(api.chat({ ...input, question: "x".repeat(2001) })).rejects.toThrow();
+    await expect(api.chat({ ...input, maxTokens: 4001 })).rejects.toThrow();
+    expect(h.chat).not.toHaveBeenCalled();
+  });
+
+  it("meta lists choices without the system prompts behind them", async () => {
+    const meta = await api.meta();
+    expect(meta.providers.map((p) => p.id)).toEqual(expect.arrayContaining(["cloudflare", "openai", "anthropic"]));
+    expect(meta.skills.length).toBeGreaterThan(0);
+    expect(JSON.stringify(meta)).not.toContain('"prompt"');
+  });
+});
+
+describe("push subscriptions", () => {
+  const sub = { endpoint: "https://push.example.com/a", p256dh: "p", auth: "a" };
+  const setup = () => {
+    const db = createD1Db(d1Shim(freshSqlite()));
+    return { db, api: createCallerFactory(pushRouter)(ctx(db)) };
+  };
+
+  it("subscribing twice keeps one row; unsubscribing twice is fine", async () => {
+    const { db, api } = setup();
+    await api.subscribe(sub);
+    await api.subscribe(sub);
+    await api.subscribe({ ...sub, endpoint: "https://push.example.com/b" });
+    expect(await db.pushSubscription.findMany()).toHaveLength(2);
+    expect(await api.unsubscribe({ endpoint: sub.endpoint })).toEqual({ ok: true });
+    expect(await api.unsubscribe({ endpoint: sub.endpoint })).toEqual({ ok: true });
+    expect((await db.pushSubscription.findMany()).map((s) => s.endpoint)).toEqual(["https://push.example.com/b"]);
+  });
+
+  it("rejects an endpoint that is not a URL", async () => {
+    await expect(setup().api.subscribe({ ...sub, endpoint: "nope" })).rejects.toThrow();
+  });
+
+  it("vapidKey returns the public key, or an error when unset", async () => {
+    const { api } = setup();
+    vi.stubEnv("NEXT_PUBLIC_VAPID_PUBLIC_KEY", "pub");
+    expect(await api.vapidKey()).toEqual({ publicKey: "pub" });
+    vi.stubEnv("NEXT_PUBLIC_VAPID_PUBLIC_KEY", "");
+    await expect(api.vapidKey()).rejects.toThrow("VAPID not configured");
+  });
+});
+
+describe("GET /api/top-picks/crypto", () => {
+  const get = (q = "") => topPicks(new Request(`https://holdr.test/api/top-picks/crypto${q}`));
+
+  it("serves known symbols only, with the Worker's keys", async () => {
+    h.env = { COINGECKO_API_KEY: "cg" };
+    const res = await get("?symbols=btc,%20eth,EVIL,../x");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("cache-control")).toBe("public, max-age=60");
+    expect(h.quotes).toHaveBeenCalledWith(["BTC", "ETH"], { env: { coingeckoKey: "cg", coincapKey: null } });
+  });
+
+  it("defaults to BTC and ETH, and works outside a Worker", async () => {
+    await get();
+    expect(h.quotes.mock.calls[0]![0]).toEqual(["BTC", "ETH"]);
+  });
+});
+
+describe("createTRPCContext", () => {
+  it("an auth outage degrades to signed-out instead of failing every call", async () => {
+    h.session.mockRejectedValue(new Error("auth down"));
+    expect(await createTRPCContext({ headers: new Headers() })).toMatchObject({ db: "db", session: null });
+    h.session.mockResolvedValue({ user: { id: "u1" } });
+    expect((await createTRPCContext({ headers: new Headers() })).session).toEqual({ user: { id: "u1" } });
+  });
+});
