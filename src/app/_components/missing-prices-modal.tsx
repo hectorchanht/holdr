@@ -11,6 +11,38 @@ export interface MissingSymbol {
   name: string | null;
 }
 
+/** One titled group of symbols; nothing when the group is empty. */
+function SymbolList({
+  title,
+  items,
+  className,
+}: {
+  title: string;
+  items: MissingSymbol[];
+  className?: string;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <div className={className}>
+      <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-400">
+        {title} ({items.length})
+      </p>
+      <ul className="space-y-2">
+        {items.map((s) => (
+          <li key={s.symbol} className="rounded-lg bg-zinc-800/60 px-3 py-2.5">
+            <div className="text-sm font-bold tabular-nums text-zinc-100">
+              {s.symbol}
+            </div>
+            <div className="text-xs text-zinc-400">
+              {s.name ?? "Company name unavailable"}
+            </div>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 /**
  * Bottom-sheet modal listing the symbols Yahoo has no price history for.
  * Opened by tapping the "prices missing for N" caption in the Performance
@@ -72,50 +104,8 @@ export function MissingPricesModal({
           </p>
         ) : (
           <>
-            {estimated.length > 0 && (
-              <div className="mb-3">
-                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-400">
-                  Valued at cost ({estimated.length})
-                </p>
-                <ul className="space-y-2">
-                  {estimated.map((s) => (
-                    <li
-                      key={s.symbol}
-                      className="rounded-lg bg-zinc-800/60 px-3 py-2.5"
-                    >
-                      <div className="text-sm font-bold tabular-nums text-zinc-100">
-                        {s.symbol}
-                      </div>
-                      <div className="text-xs text-zinc-400">
-                        {s.name ?? "Company name unavailable"}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {symbols.length > 0 && (
-              <div>
-                <p className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-zinc-400">
-                  Excluded ({symbols.length})
-                </p>
-                <ul className="space-y-2">
-                  {symbols.map((s) => (
-                    <li
-                      key={s.symbol}
-                      className="rounded-lg bg-zinc-800/60 px-3 py-2.5"
-                    >
-                      <div className="text-sm font-bold tabular-nums text-zinc-100">
-                        {s.symbol}
-                      </div>
-                      <div className="text-xs text-zinc-400">
-                        {s.name ?? "Company name unavailable"}
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            <SymbolList title="Valued at cost" items={estimated} className="mb-3" />
+            <SymbolList title="Excluded" items={symbols} />
           </>
         )}
         <p className="mt-3 text-xs leading-relaxed text-zinc-400">

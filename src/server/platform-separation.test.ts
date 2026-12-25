@@ -11,9 +11,9 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import type { D1Database } from "@cloudflare/workers-types";
 
 import { createD1Db } from "./d1db";
+import { d1Shim } from "./d1-shim.testutil";
 import { recomputeHolding } from "./ibkr-import";
 
 const MIGRATIONS = path.resolve(__dirname, "../../prisma/migrations");
@@ -66,20 +66,6 @@ function seed(db: DatabaseSync) {
       `INSERT INTO "BrokerCashFlow" ("id","accountId","currency","dateTime","amount","type") VALUES (?,?,?,?,?,?)`,
     ).run(`cf${i}`, acct, "USD", "20260102", 10 * (i + 1), "Dividends");
   });
-}
-
-/** Minimal D1 binding over node:sqlite, so the real createD1Db SQL runs. */
-function d1Shim(db: DatabaseSync): D1Database {
-  const stmt = (sql: string, binds: unknown[] = []) => {
-    const args = binds.map((b) => (b === undefined ? null : b)) as never[];
-    return {
-      bind: (...b: unknown[]) => stmt(sql, b),
-      all: async () => ({ results: db.prepare(sql).all(...args) }),
-      first: async () => db.prepare(sql).get(...args) ?? null,
-      run: async () => ({ meta: { changes: Number(db.prepare(sql).run(...args).changes) } }),
-    };
-  };
-  return { prepare: (sql: string) => stmt(sql) } as unknown as D1Database;
 }
 
 function freshAll() {

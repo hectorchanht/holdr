@@ -168,18 +168,23 @@ async function setup() {
 const EMAIL = "hunter@example.com";
 const wrongOf = (code: string) => (code === "000000" ? "111111" : "000000");
 
+/** A minted code with the link leg outstanding, as NextAuth would have stored it. */
+async function setupBothLegs() {
+  const env = await setup();
+  const code = await env.sc.mintSignInCode(env.store, EMAIL);
+  await env.adapter.createVerificationToken!({
+    identifier: EMAIL,
+    token: "hashed-link-token",
+    expires: new Date(Date.now() + 15 * 60 * 1000),
+  });
+  return { ...env, code };
+}
+
 // --- tests -------------------------------------------------------------------
 
 describe("signin-code leg (APP AUTH STANDARD)", () => {
   it("code redemption creates a session the adapter resolves to the user — and burns the link", async () => {
-    const { adapter, store, sc } = await setup();
-    const code = await sc.mintSignInCode(store, EMAIL);
-    // The link leg outstanding, as NextAuth would have stored it.
-    await adapter.createVerificationToken!({
-      identifier: EMAIL,
-      token: "hashed-link-token",
-      expires: new Date(Date.now() + 15 * 60 * 1000),
-    });
+    const { adapter, store, sc, code } = await setupBothLegs();
 
     const res = await sc.handleVerifyCode({
       store,
@@ -215,13 +220,7 @@ describe("signin-code leg (APP AUTH STANDARD)", () => {
   });
 
   it("using the link burns the code", async () => {
-    const { adapter, store, sc } = await setup();
-    const code = await sc.mintSignInCode(store, EMAIL);
-    await adapter.createVerificationToken!({
-      identifier: EMAIL,
-      token: "hashed-link-token",
-      expires: new Date(Date.now() + 15 * 60 * 1000),
-    });
+    const { adapter, store, sc, code } = await setupBothLegs();
     const vt = await adapter.useVerificationToken!({
       identifier: EMAIL,
       token: "hashed-link-token",

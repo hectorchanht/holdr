@@ -19,6 +19,7 @@ import {
   readJson,
   timedGet,
   topPick,
+  type FailReason,
   type FetchLike,
   type Fetched,
   type PickResult,
@@ -50,6 +51,17 @@ const num = (v: unknown): number | null => {
 const cleanIds = (ids: string[]) =>
   [...new Set(ids.map((i) => i.trim().toLowerCase()).filter((i) => /^[a-z0-9-]{1,64}$/.test(i)))].sort();
 
+type Row = Record<string, unknown>;
+
+/** GET a JSON array of rows; any transport, parse or shape problem is a Fetched failure. */
+async function getRows(...args: Parameters<typeof timedGet>): Promise<Row[] | { ok: false; reason: FailReason }> {
+  const res = await timedGet(...args);
+  if (isFail(res)) return { ok: false, reason: res };
+  const body = await readJson(res);
+  if (isFail(body)) return { ok: false, reason: body };
+  return Array.isArray(body) ? (body as Row[]) : { ok: false, reason: 'bad-response' };
+}
+
 /* ------------------------------------------------------------ CoinGecko */
 
 export async function coingeckoQuotes(
@@ -59,17 +71,14 @@ export async function coingeckoQuotes(
   const want = cleanIds(ids);
   if (!want.length) return { ok: false, reason: 'empty' };
   const params = new URLSearchParams({ vs_currency: 'usd', ids: want.join(','), price_change_percentage: '24h' });
-  const res = await timedGet(`https://api.coingecko.com/api/v3/coins/markets?${params}`, {
+  const rows = await getRows(`https://api.coingecko.com/api/v3/coins/markets?${params}`, {
     fetchImpl,
     timeoutMs,
     headers: apiKey ? { 'x-cg-demo-api-key': apiKey } : undefined,
   });
-  if (isFail(res)) return { ok: false, reason: res };
-  const body = await readJson(res);
-  if (isFail(body)) return { ok: false, reason: body };
-  if (!Array.isArray(body)) return { ok: false, reason: 'bad-response' };
+  if (!Array.isArray(rows)) return rows;
   const items: CryptoQuote[] = [];
-  for (const c of body as Array<Record<string, unknown>>) {
+  for (const c of rows) {
     const price = num(c?.current_price);
     if (typeof c?.id !== 'string' || price === null || price <= 0) continue;
     items.push({ id: c.id, price, change24h: num(c.price_change_percentage_24h) });
@@ -156,13 +165,10 @@ export async function defillamaChainTvl(
 ): Promise<Fetched<ChainTvl>> {
   const want = new Set(cleanIds(ids));
   if (!want.size) return { ok: false, reason: 'empty' };
-  const res = await timedGet('https://api.llama.fi/v2/chains', { fetchImpl, timeoutMs });
-  if (isFail(res)) return { ok: false, reason: res };
-  const body = await readJson(res);
-  if (isFail(body)) return { ok: false, reason: body };
-  if (!Array.isArray(body)) return { ok: false, reason: 'bad-response' };
+  const rows = await getRows('https://api.llama.fi/v2/chains', { fetchImpl, timeoutMs });
+  if (!Array.isArray(rows)) return rows;
   const best = new Map<string, ChainTvl>();
-  for (const c of body as Array<Record<string, unknown>>) {
+  for (const c of rows) {
     const id = typeof c?.gecko_id === 'string' ? c.gecko_id : null;
     const tvl = num(c?.tvl);
     if (!id || !want.has(id) || tvl === null || tvl <= 0 || typeof c.name !== 'string') continue;
