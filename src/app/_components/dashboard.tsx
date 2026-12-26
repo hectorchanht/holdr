@@ -109,6 +109,7 @@ import {
   LocaleProvider,
 } from "~/app/_components/locale";
 import { BackupButtons } from "~/app/_components/backup";
+import { ChoiceButton, FloatingButton } from "~/app/_components/buttons";
 import {
   Button,
   CheckboxInput,
@@ -1062,14 +1063,11 @@ function HoldingsTable({
           </p>
           <div className="mb-3 grid gap-2">
             {(["manual", "all"] as const).map((sc) => (
-              <button
+              <ChoiceButton
                 key={sc}
-                type="button"
+                tone="red"
+                selected={clearScope === sc}
                 onClick={() => setClearScope(sc)}
-                aria-pressed={clearScope === sc}
-                className={"rounded-lg border p-2.5 text-left text-xs " + (clearScope === sc
-                  ? "border-red-500/60 bg-red-500/10 text-zinc-100"
-                  : "border-zinc-700 text-zinc-400 hover:border-zinc-500")}
               >
                 <div className="font-semibold">
                   {sc === "manual" ? "Hand-entered trades only" : "Full reset"}
@@ -1079,7 +1077,7 @@ function HoldingsTable({
                     ? "Removes trades you entered by hand. Holdings derived from IBKR syncs stay and are recomputed."
                     : "Also removes IBKR-imported trades. Everything in the log goes."}
                 </div>
-              </button>
+              </ChoiceButton>
             ))}
           </div>
           <AstryxScope className="mb-3">
@@ -2662,15 +2660,13 @@ function DashboardInner() {
 
       {/* Floating action: log a transaction */}
       {!isLoading && !isError && data && (
-        <button
-          type="button"
+        <FloatingButton
           onClick={openLogTxn}
           aria-label="Log transaction"
           title="Log transaction"
-          className="fixed bottom-5 right-5 z-40 rounded-full bg-emerald-600 p-4 text-white shadow-2xl transition hover:bg-emerald-500 active:scale-95"
         >
           <Plus size={22} />
-        </button>
+        </FloatingButton>
       )}
       {missingOpen && data && (
         <div
