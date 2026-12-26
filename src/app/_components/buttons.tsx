@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes } from "react";
+import { Info } from "lucide-react";
 
 // The one place this app paints its own buttons; everything else is an Astryx Button.
 
@@ -39,6 +40,36 @@ export function ChoiceButton({ selected, tone, ...rest }: ChoiceButtonProps) {
       aria-pressed={selected}
       className={`${look.base} ${selected ? look.on : look.off}`}
     />
+  );
+}
+
+/** Legend chip under a chart: tap to show or hide that source. */
+export function SourceChip({ shown, ...rest }: BareProps & { shown: boolean }) {
+  return (
+    <button
+      {...rest}
+      type="button"
+      aria-pressed={shown}
+      className={`flex min-h-[44px] items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition-opacity ${
+        shown
+          ? "border-zinc-600 bg-zinc-800 text-zinc-200"
+          : "border-zinc-700 bg-zinc-800/40 text-zinc-500 opacity-50"
+      }`}
+    />
+  );
+}
+
+/** The small (i) that opens an explanation. */
+export function InfoButton(props: Omit<BareProps, "children" | "aria-label">) {
+  return (
+    <button
+      {...props}
+      type="button"
+      aria-label="What is this?"
+      className="ml-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full border border-zinc-600 align-middle text-zinc-600 dark:text-zinc-400 hover:border-zinc-300 hover:text-zinc-800 dark:text-zinc-200"
+    >
+      <Info size={10} strokeWidth={2.5} />
+    </button>
   );
 }
 
