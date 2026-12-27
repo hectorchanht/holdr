@@ -1,9 +1,12 @@
 import { getCloudflareContext } from "@opennextjs/cloudflare";
 
 /**
- * AI providers for the chat. Cloudflare Workers AI is built-in (no key).
- * OpenAI / Anthropic are BYOK — the key travels with the request and is
- * never stored server-side.
+ * AI providers for the chat and the insights card. Cloudflare Workers AI is
+ * built-in (no key). OpenAI / Anthropic are BYOK — the key travels with the
+ * request and is never stored server-side.
+ *
+ * The first model of each provider is its default. Vendors retire models:
+ * check their deprecation pages when a pick starts to fail.
  */
 
 export const PROVIDERS = [
@@ -14,8 +17,8 @@ export const PROVIDERS = [
     needsKey: false,
     models: [
       { id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", name: "Llama 3.3 70B" },
-      { id: "@cf/meta/llama-3.1-8b-instruct", name: "Llama 3.1 8B" },
-      { id: "@cf/mistral/mistral-7b-instruct-v0.2", name: "Mistral 7B" },
+      { id: "@cf/meta/llama-4-scout-17b-16e-instruct", name: "Llama 4 Scout" },
+      { id: "@cf/mistralai/mistral-small-3.1-24b-instruct", name: "Mistral Small 3.1" },
       { id: "@cf/qwen/qwen2.5-coder-32b-instruct", name: "Qwen 2.5 Coder 32B" },
     ],
   },
@@ -25,9 +28,9 @@ export const PROVIDERS = [
     description: "Needs your API key",
     needsKey: true,
     models: [
-      { id: "gpt-4o-mini", name: "GPT-4o mini" },
-      { id: "gpt-4o", name: "GPT-4o" },
-      { id: "o4-mini", name: "o4 mini" },
+      { id: "gpt-6-luna", name: "GPT-6 Luna" },
+      { id: "gpt-6.1-terra", name: "GPT-6.1 Terra" },
+      { id: "gpt-6.2-sol", name: "GPT-6.2 Sol" },
     ],
   },
   {
@@ -36,9 +39,9 @@ export const PROVIDERS = [
     description: "Needs your API key",
     needsKey: true,
     models: [
-      { id: "claude-sonnet-4-20250514", name: "Claude Sonnet 4" },
-      { id: "claude-3-5-haiku-20241022", name: "Claude Haiku 3.5" },
-      { id: "claude-opus-4-20250514", name: "Claude Opus 4" },
+      { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6" },
+      { id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
+      { id: "claude-opus-5-6", name: "Claude Opus 5.6" },
     ],
   },
 ] as const;
@@ -52,6 +55,14 @@ export function normalizeProvider(v: unknown): ProviderId {
     : "cloudflare";
 }
 
+/** The model if this provider offers it, else the provider's default. */
+export function normalizeModel(provider: ProviderId, model: unknown): string {
+  const models: readonly { id: string }[] = PROVIDERS.find(
+    (p) => p.id === provider,
+  )!.models;
+  return (models.find((m) => m.id === model) ?? models[0]!).id;
+}
+
 export interface ChatMessage {
   role: "system" | "user" | "assistant";
   content: string;
@@ -63,10 +74,17 @@ interface ChatResult {
 
 export interface ChatOptions {
   model?: string;
-  /** 0 = precise/factual, 1 = creative. */
+  /** 0 = precise/factual, 1 = creative. Workers AI only: the current OpenAI and Anthropic models refuse it. */
   temperature?: number;
+  /** Cap on the visible answer. */
   maxTokens?: number;
 }
+
+/**
+ * Current OpenAI and Anthropic models reason first, and count that against the
+ * same token cap. Without this room a short cap can end before any text.
+ */
+const REASONING_ROOM = 4000;
 
 function clamp(n: number | undefined, min: number, max: number, fallback: number) {
   if (typeof n !== "number" || Number.isNaN(n)) return fallback;
@@ -186,10 +204,11 @@ async function chatOpenAI(
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: opts.model ?? "gpt-4o-mini",
+      model: opts.model ?? normalizeModel("openai", null),
       messages,
-      max_tokens: clamp(opts.maxTokens, 100, 4000, 1000),
-      temperature: clamp(opts.temperature, 0, 2, 0.7),
+      max_completion_tokens:
+        clamp(opts.maxTokens, 100, 4000, 1000) + REASONING_ROOM,
+      reasoning_effort: "low",
     }),
     signal: AbortSignal.timeout(60_000),
   });
@@ -227,9 +246,9 @@ async function chatAnthropic(
       "anthropic-dangerous-direct-browser-access": "true",
     },
     body: JSON.stringify({
-      model: opts.model ?? "claude-sonnet-4-20250514",
-      max_tokens: clamp(opts.maxTokens, 100, 4000, 1000),
-      temperature: clamp(opts.temperature, 0, 1, 0.7),
+      model: opts.model ?? normalizeModel("anthropic", null),
+      max_tokens: clamp(opts.maxTokens, 100, 4000, 1000) + REASONING_ROOM,
+      output_config: { effort: "low" },
       system: system || undefined,
       messages: rest,
     }),
@@ -295,10 +314,11 @@ async function* streamOpenAI(
 Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: opts.model ?? "gpt-4o-mini",
+      model: opts.model ?? normalizeModel("openai", null),
       messages,
-      max_tokens: clamp(opts.maxTokens, 100, 4000, 1000),
-      temperature: clamp(opts.temperature, 0, 2, 0.7),
+      max_completion_tokens:
+        clamp(opts.maxTokens, 100, 4000, 1000) + REASONING_ROOM,
+      reasoning_effort: "low",
       stream: true,
     }),
     signal: AbortSignal.timeout(120_000),
@@ -341,9 +361,9 @@ async function* streamAnthropic(
       "anthropic-dangerous-direct-browser-access": "true",
     },
     body: JSON.stringify({
-      model: opts.model ?? "claude-sonnet-4-20250514",
-      max_tokens: clamp(opts.maxTokens, 100, 4000, 1000),
-      temperature: clamp(opts.temperature, 0, 1, 0.7),
+      model: opts.model ?? normalizeModel("anthropic", null),
+      max_tokens: clamp(opts.maxTokens, 100, 4000, 1000) + REASONING_ROOM,
+      output_config: { effort: "low" },
       system: system || undefined,
       messages: rest,
       stream: true,

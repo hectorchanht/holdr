@@ -1,12 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { RefreshCw, Sparkles } from "lucide-react";
+import { RefreshCw } from "lucide-react";
 
-import { IconButton, Selector } from "@astryxdesign/core";
+import { Button, IconButton, Selector, TextInput } from "@astryxdesign/core";
 
 import { api, type RouterOutputs } from "~/trpc/react";
+import {
+  aiErrorMessage,
+  aiPick,
+  setAiSettings,
+  useAiSettings,
+} from "~/app/_components/ai-settings";
 import { AstryxScope } from "~/app/_components/astryx-scope";
+import {
+  insightsCacheKey,
+  insightsRequest,
+} from "~/app/_components/insights-request";
 import { localeShort, useLocale } from "~/app/_components/locale";
 
 type Summary = RouterOutputs["portfolio"]["summary"];
@@ -14,15 +24,9 @@ type Summary = RouterOutputs["portfolio"]["summary"];
 const card = "rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white/60 dark:bg-zinc-900/60 p-4 sm:p-5";
 const CACHE_TTL_MS = 24 * 3600 * 1000;
 
-function hashStr(s: string): string {
-  let h = 5381;
-  for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) >>> 0;
-  return h.toString(36);
-}
-
 function loadCache(key: string): { text: string; at: number } | null {
   try {
-    const raw = window.localStorage.getItem(`holdr.ai.${key}`);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { text: string; at: number };
     if (!parsed.text || Date.now() - parsed.at > CACHE_TTL_MS) return null;
@@ -51,10 +55,11 @@ function toBullets(text: string): string[] {
 type Phase = "idle" | "waiting" | "streaming" | "error";
 
 /**
- * AI portfolio brief, powered by Cloudflare Workers AI.
+ * AI portfolio brief from the provider the user picks (Workers AI by default).
  * Streams tokens live via /api/ai/insights-stream (SSE) so the response
  * types out as it's generated; the completed text is cached in
- * localStorage for 24h per portfolio snapshot.
+ * localStorage for 24h (see insightsCacheKey). Workers AI starts on its own;
+ * a provider billed to the user's key runs only when they press a button.
  */
 export function AiInsights({
   rows,
@@ -69,6 +74,14 @@ export function AiInsights({
   const [localeOverride, setLocaleOverride] = useState<"en" | "zh-Hant" | "zh-Hans" | null>(null);
   const locale = localeOverride ?? globalAiLocale;
 
+  const settings = useAiSettings();
+  const { data: meta, isError: metaFailed, refetch: loadMeta } = api.ai.meta.useQuery();
+  const pick = useMemo(
+    () => aiPick(settings, meta?.providers ?? []),
+    [settings, meta],
+  );
+  const [keyDraft, setKeyDraft] = useState("");
+
   const input = useMemo(() => {
     const mv = totals.marketValue > 0 ? totals.marketValue : 1;
     // Send up to 200 positions by market value (server cap) — the AI
@@ -80,7 +93,6 @@ export function AiInsights({
       // The locale is part of the cache key, so each language keeps its
       // own 24h cache and switching languages regenerates.
       locale,
-      positionCount: topPositions.length,
       positions: topPositions.slice(0, 200).map((r) => ({
         symbol: r.symbol,
         marketValue: r.marketValue ?? 0,
@@ -105,17 +117,27 @@ export function AiInsights({
     };
   }, [rows, totals, txns, locale]);
 
-  const key = useMemo(() => hashStr(JSON.stringify(input)), [input]);
-  const [cached, setCached] = useState<{ text: string; at: number } | null>(
-    null,
+  const positionCount = rows.filter((r) => (r.marketValue ?? 0) > 0).length;
+
+  const key = useMemo(
+    () => (pick ? insightsCacheKey(input, pick) : null),
+    [input, pick],
   );
+  const [answer, setAnswer] = useState<{
+    key: string;
+    text: string;
+    at: number;
+  } | null>(null);
+  // An answer counts only for the pick and portfolio it was written for.
+  const cached = answer?.key === key ? answer : null;
   const [phase, setPhase] = useState<Phase>("idle");
   const [streamed, setStreamed] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const startedKeyRef = useRef<string | null>(null);
 
-  const startStream = useCallback(async () => {
+  const startStream = useCallback(async (newKey?: string) => {
+    if (!pick || !key) return;
     abortRef.current?.abort();
     const ac = new AbortController();
     abortRef.current = ac;
@@ -127,7 +149,9 @@ export function AiInsights({
       const res = await fetch("/api/ai/insights-stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
+        body: JSON.stringify(
+          insightsRequest(input, newKey ? { ...pick, apiKey: newKey } : pick),
+        ),
         signal: ac.signal,
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
@@ -152,14 +176,11 @@ export function AiInsights({
               if (!text) throw new Error("ai-error: empty stream");
               const entry = { text, at: Date.now() };
               try {
-                window.localStorage.setItem(
-                  `holdr.ai.${key}`,
-                  JSON.stringify(entry),
-                );
+                window.localStorage.setItem(key, JSON.stringify(entry));
               } catch {
                 /* ignore */
               }
-              setCached(entry);
+              setAnswer({ key, ...entry });
               setPhase("idle");
               return;
             }
@@ -188,11 +209,11 @@ export function AiInsights({
       if (text) {
         const entry = { text, at: Date.now() };
         try {
-          window.localStorage.setItem(`holdr.ai.${key}`, JSON.stringify(entry));
+          window.localStorage.setItem(key, JSON.stringify(entry));
         } catch {
           /* ignore */
         }
-        setCached(entry);
+        setAnswer({ key, ...entry });
         setPhase("idle");
       } else {
         throw new Error("ai-error: empty stream");
@@ -202,158 +223,240 @@ export function AiInsights({
       setErrorMsg(e instanceof Error ? e.message : "AI_ERROR");
       setPhase("error");
     }
-  }, [input, key]);
+  }, [input, key, pick]);
 
   // Reset on input change; load cache.
   useEffect(() => {
     abortRef.current?.abort();
-    setCached(loadCache(key));
+    const saved = key ? loadCache(key) : null;
+    setAnswer(key && saved ? { key, ...saved } : null);
     setStreamed("");
     setErrorMsg(null);
     setPhase("idle");
     startedKeyRef.current = null;
   }, [key]);
 
-  // Auto-start when there's no cache and we have rows.
+  // Auto-start when there's no cache and we have rows, but never on the
+  // user's own bill.
+  const autoStart = pick?.needsKey === false;
   useEffect(() => {
-    if (cached || rows.length === 0) return;
-    if (startedKeyRef.current === key) return;
+    if (!autoStart || !key || cached || rows.length === 0) return;
+    if (startedKeyRef.current === key || loadCache(key)) return;
     startedKeyRef.current = key;
     void startStream();
-  }, [cached, rows.length, key, startStream]);
+  }, [autoStart, cached, rows.length, key, startStream]);
 
   // Abort on unmount.
   useEffect(() => () => abortRef.current?.abort(), []);
 
-  const regenerate = useCallback(() => {
-    try {
-      window.localStorage.removeItem(`holdr.ai.${key}`);
-    } catch {
-      /* ignore */
-    }
-    setCached(null);
-    startedKeyRef.current = key;
-    void startStream();
-  }, [key, startStream]);
+  const regenerate = useCallback(
+    (newKey?: string) => {
+      if (!key) return;
+      try {
+        window.localStorage.removeItem(key);
+      } catch {
+        /* ignore */
+      }
+      setAnswer(null);
+      startedKeyRef.current = key;
+      void startStream(newKey);
+    },
+    [key, startStream],
+  );
+
+  const pickAi = (value: string) => {
+    const p = meta?.providers.find((x) => x.models.some((m) => m.id === value));
+    if (!p) return;
+    setKeyDraft("");
+    setAiSettings((s) => ({ ...s, provider: p.id, model: value }));
+  };
+
+  const submitKey = () => {
+    const apiKey = keyDraft.trim();
+    if (!apiKey || !pick) return;
+    setAiSettings((s) => ({
+      ...s,
+      apiKeys: { ...s.apiKeys, [pick.provider]: apiKey },
+    }));
+    setKeyDraft("");
+    regenerate(apiKey);
+  };
 
   const text = cached?.text ?? null;
-  const isNoBinding = (errorMsg ?? "").includes("no binding");
+  const isBusy = phase === "waiting" || phase === "streaming";
+  // Ask for a key when there is none, or when the vendor refused this one.
+  const askKey =
+    pick?.needsKey &&
+    !isBusy &&
+    (!pick.apiKey || errorMsg?.includes("-401"));
   const bullets = toBullets(streamed);
+
+  if (rows.length === 0)
+    return (
+      <div className={`${card} border-violet-900/40`}>
+        <p className="text-sm text-zinc-500">
+          Log some transactions or sync IBKR first — the AI needs a portfolio to roast.
+        </p>
+      </div>
+    );
 
   return (
     <div className={`${card} border-violet-900/40`}>
       {text ? (
-        <>
-          <ul className="space-y-2.5 text-sm leading-relaxed text-zinc-800 dark:text-zinc-200">
-            {toBullets(text).map((b, i) => (
-              <li key={i} className="flex gap-2">
-                <span className="shrink-0 text-violet-400">✦</span>
-                <span>{b}</span>
-              </li>
-            ))}
-          </ul>
-          <div className="mt-3 flex items-center justify-between border-t border-zinc-200 dark:border-zinc-800/60 pt-2.5">
-            <p className="text-xs text-zinc-500">
-              Generated by Cloudflare AI (Qwen3) · {localeShort(locale)}
-              {input.positionCount > 200
-                ? ` · top 200 of ${input.positionCount} holdings`
-                : ""}{" "}
-              · {cached ? timeAgo(cached.at) : "just now"}
+        <ul className="space-y-2.5 text-sm leading-relaxed text-zinc-800 dark:text-zinc-200">
+          {toBullets(text).map((b, i) => (
+            <li key={i} className="flex gap-2">
+              <span className="shrink-0 text-violet-400">✦</span>
+              <span className="min-w-0 break-words">{b}</span>
+            </li>
+          ))}
+        </ul>
+      ) : phase === "streaming" ? (
+        <ul className="space-y-2.5 text-sm leading-relaxed text-zinc-800 dark:text-zinc-200">
+          {bullets.map((b, i) => (
+            <li key={i} className="flex gap-2">
+              <span className="shrink-0 text-violet-400">✦</span>
+              <span className="min-w-0 break-words">
+                {b}
+                {i === bullets.length - 1 && (
+                  <span className="animate-pulse text-violet-400"> ▍</span>
+                )}
+              </span>
+            </li>
+          ))}
+          {bullets.length === 0 && (
+            <li className="flex gap-2">
+              <span className="animate-pulse text-violet-400">▍</span>
+            </li>
+          )}
+        </ul>
+      ) : metaFailed && !pick ? (
+        <AstryxScope className="flex flex-wrap items-center justify-between gap-3">
+          <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">
+            Couldn&apos;t load the AI models.
+          </p>
+          <Button
+            variant="secondary"
+            label="Try again"
+            onClick={() => void loadMeta()}
+          />
+        </AstryxScope>
+      ) : phase === "error" || askKey || (pick?.needsKey && !isBusy) ? (
+        <div className="space-y-3">
+          {errorMsg && (
+            <p role="alert" className="break-words text-sm text-rose-600 dark:text-rose-400">
+              {aiErrorMessage(errorMsg)}
             </p>
-            <AstryxScope className="flex items-center gap-2">
-              <Selector
-                label="Language for this section"
-                isLabelHidden
-                options={[
-                  { value: "en", label: "EN" },
-                  { value: "zh-Hant", label: "繁" },
-                  { value: "zh-Hans", label: "简" },
-                ]}
-                value={locale}
-                onChange={(v) => {
-                  const val = v as "en" | "zh-Hant" | "zh-Hans";
-                  setLocaleOverride(val === globalAiLocale ? null : val);
-                  setCached(null);
-                }}
-              />
-              <IconButton
-                variant="secondary"
-                size="sm"
-                label="Regenerate insights"
-                tooltip="Regenerate insights"
-                icon={<RefreshCw size={13} />}
-                onClick={regenerate}
+          )}
+          {askKey ? (
+            <>
+              <AstryxScope className="flex flex-wrap items-end gap-2">
+                <div className="min-w-0 flex-1 basis-48">
+                  <TextInput
+                    type="password"
+                    label={`${pick?.providerName} API key`}
+                    value={keyDraft}
+                    onChange={setKeyDraft}
+                    onEnter={submitKey}
+                    placeholder="sk-…"
+                    autoComplete="off"
+                    width="100%"
+                  />
+                </div>
+                <Button
+                  variant="primary"
+                  label="Generate insights"
+                  isDisabled={!keyDraft.trim()}
+                  onClick={submitKey}
+                />
+              </AstryxScope>
+              <p className="text-xs text-zinc-600 dark:text-zinc-400">
+                Stored only in this browser. Sent with your AI requests, never
+                saved on the server.
+              </p>
+            </>
+          ) : (
+            <AstryxScope>
+              <Button
+                variant="primary"
+                label={errorMsg ? "Try again" : "Generate insights"}
+                onClick={() => regenerate()}
               />
             </AstryxScope>
-          </div>
-        </>
-      ) : phase === "waiting" ? (
-        <div className="space-y-2.5" aria-label="Generating insights">
+          )}
+          {pick?.needsKey && !askKey && (
+            <p className="text-xs text-zinc-600 dark:text-zinc-400">
+              Runs only when you press the button, billed to your{" "}
+              {pick.providerName} key.
+            </p>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-2.5" role="status" aria-label="Generating insights">
           {[0, 1, 2, 3].map((i) => (
             <div
               key={i}
-              className="h-4 animate-pulse rounded bg-zinc-200 dark:bg-zinc-800"
+              className="h-4 animate-pulse rounded bg-zinc-200 motion-reduce:animate-none dark:bg-zinc-800"
               style={{ width: `${92 - i * 9}%` }}
             />
           ))}
-          <p className="pt-1 text-xs text-zinc-500">
-            <span className="inline-flex items-center gap-1.5">
-              <Sparkles size={13} className="animate-spin text-violet-400" />
-              Analyzing {input.positionCount} position
-              {input.positionCount === 1 ? "" : "s"}…
-            </span>
-          </p>
         </div>
-      ) : phase === "streaming" ? (
-        <>
-          <ul className="space-y-2.5 text-sm leading-relaxed text-zinc-800 dark:text-zinc-200">
-            {bullets.map((b, i) => (
-              <li key={i} className="flex gap-2">
-                <span className="shrink-0 text-violet-400">✦</span>
-                <span>
-                  {b}
-                  {i === bullets.length - 1 && (
-                    <span className="animate-pulse text-violet-400"> ▍</span>
-                  )}
-                </span>
-              </li>
-            ))}
-            {bullets.length === 0 && (
-              <li className="flex gap-2">
-                <span className="animate-pulse text-violet-400">▍</span>
-              </li>
-            )}
-          </ul>
-          <p className="pt-2 text-xs text-zinc-500">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-violet-400" />
-              Streaming…
-            </span>
-          </p>
-        </>
-      ) : phase === "error" ? (
-        <div className="flex items-center justify-between gap-3">
-          <p className="text-sm text-zinc-500">
-            {isNoBinding
-              ? "AI insights need the Cloudflare AI binding — live in production after the next deploy."
-              : "Couldn't generate insights right now."}
-          </p>
-          <AstryxScope className="shrink-0">
+      )}
+      <div className="mt-3 space-y-2 border-t border-zinc-200 pt-2.5 dark:border-zinc-800/60">
+        <AstryxScope className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex-1 basis-32">
+            <Selector
+              label="AI model for insights and chat"
+              isLabelHidden
+              options={(meta?.providers ?? []).map((p) => ({
+                type: "section" as const,
+                title: p.needsKey ? `${p.name} (your API key)` : `${p.name} (free)`,
+                options: p.models.map((m) => ({
+                  value: m.id,
+                  label: m.name,
+                })),
+              }))}
+              value={pick?.model}
+              onChange={pickAi}
+              isLoading={!meta && !metaFailed}
+              width="100%"
+            />
+          </div>
+          <Selector
+            label="Language for this section"
+            isLabelHidden
+            options={[
+              { value: "en", label: "EN" },
+              { value: "zh-Hant", label: "繁" },
+              { value: "zh-Hans", label: "简" },
+            ]}
+            value={locale}
+            onChange={(v) => {
+              const val = v as "en" | "zh-Hant" | "zh-Hans";
+              setLocaleOverride(val === globalAiLocale ? null : val);
+            }}
+          />
+          {(text ?? isBusy) && (
             <IconButton
               variant="secondary"
               size="sm"
-              label="Retry insights"
-              tooltip="Retry insights"
+              label="Regenerate insights"
+              tooltip="Regenerate insights"
               icon={<RefreshCw size={13} />}
-              onClick={regenerate}
+              isLoading={isBusy}
+              onClick={() => regenerate()}
             />
-          </AstryxScope>
-        </div>
-      ) : rows.length === 0 ? (
-        <p className="text-sm text-zinc-500">
-          Log some transactions or sync IBKR first — the AI needs a portfolio to roast.
-        </p>
-      ) : null}
+          )}
+        </AstryxScope>
+        {pick && (text ?? isBusy) && (
+          <p className="text-xs text-zinc-600 dark:text-zinc-400">
+            {text ? "Generated by" : "Asking"} {pick.providerName} ·{" "}
+            {pick.modelName} · {localeShort(locale)}
+            {positionCount > 200 ? ` · top 200 of ${positionCount} holdings` : ""}
+            {cached ? ` · ${timeAgo(cached.at)}` : ""}
+          </p>
+        )}
+      </div>
     </div>
   );
 }

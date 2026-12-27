@@ -1,15 +1,23 @@
-import { getCloudflareContext } from "@opennextjs/cloudflare";
+import { z } from "zod";
+
+import {
+  chatWithProvider,
+  chatWithProviderStream,
+  normalizeModel,
+  normalizeProvider,
+  type ChatMessage,
+} from "~/server/ai-providers";
 
 /**
- * Portfolio insights via Cloudflare Workers AI (no API key needed —
- * billed to the Cloudflare account through the AI binding).
- *
- * The binding only exists in production (wrangler.jsonc `ai` binding).
- * Every access is guarded: without it we return { unavailable: true }
- * and the UI degrades gracefully.
+ * Portfolio insights. The user picks the provider and model; the default is
+ * Cloudflare Workers AI (no API key, billed to the Cloudflare account through
+ * the AI binding, which exists only in production).
  */
 
-const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+/** Longest insights answer, whoever writes it. */
+const MAX_TOKENS = 700;
+/** Workers AI's own default. */
+const TEMPERATURE = 0.6;
 
 /**
  * Locales the AI can reply in. The code is client-chosen (see
@@ -26,34 +34,54 @@ export function normalizeLocale(v: unknown): AiLocale {
     : "en";
 }
 
-export interface InsightPosition {
-  symbol: string;
-  marketValue: number;
-  totalPL: number;
-  totalPLPct: number | null;
-  dayPL: number | null;
-  weightPct: number;
-}
-
-export interface InsightInput {
-  positions: InsightPosition[];
-  totals: {
-    marketValue: number;
-    dayPL: number | null;
+/** What the insights card sends: shared by its stream route and portfolio.insights. */
+export const insightsInputSchema = z.object({
+  positions: z
+    .array(
+      z.object({
+        symbol: z.string().max(12),
+        marketValue: z.number(),
+        totalPL: z.number(),
+        totalPLPct: z.number().nullable(),
+        dayPL: z.number().nullable(),
+        weightPct: z.number(),
+      }),
+    )
+    .max(200),
+  totals: z.object({
+    marketValue: z.number(),
+    dayPL: z.number().nullable(),
     /** Null when any position lacks a recorded cost — never $0-filled. */
-    totalPL: number | null;
-    totalPLPct: number | null;
-  };
-  recentTrades: {
-    symbol: string;
-    type: string;
-    quantity: number;
-    price: number;
-    date: string;
-  }[];
-  /** Reply language for the insights. Validated against SUPPORTED_LOCALES. */
-  locale: string;
-}
+    totalPL: z.number().nullable(),
+    totalPLPct: z.number().nullable(),
+  }),
+  recentTrades: z
+    .array(
+      z.object({
+        symbol: z.string().max(12),
+        type: z.string().max(4),
+        quantity: z.number(),
+        price: z.number(),
+        date: z.string().max(10),
+      }),
+    )
+    .max(10)
+    .default([]),
+  /** Reply language. Anything outside SUPPORTED_LOCALES means English. */
+  locale: z.string().max(16).default("en"),
+  /** The user's pick. Unknown values mean the default provider or model. */
+  provider: z.string().max(32).default("cloudflare"),
+  model: z.string().max(120).nullable().default(null),
+  /** BYOK key: used for this one call, never stored or logged. */
+  apiKey: z.string().max(300).nullable().default(null),
+});
+
+export type InsightsRequest = z.infer<typeof insightsInputSchema>;
+/** The portfolio part, which the chat prompt reads too. */
+export type InsightInput = Omit<
+  InsightsRequest,
+  "provider" | "model" | "apiKey"
+>;
 
 const SYSTEM_PROMPTS: Record<AiLocale, string> = {
   en:
@@ -111,112 +139,49 @@ function buildPrompt(input: InsightInput, locale: AiLocale): string {
   );
 }
 
-export async function generateInsights(
-  input: InsightInput,
-): Promise<{ text: string } | { unavailable: true; reason: string }> {
-  type AiBinding = {
-    run: (model: string, params: unknown) => Promise<unknown>;
-  };
-  let ai: AiBinding | null = null;
-  try {
-    const env = getCloudflareContext().env as { AI?: unknown };
-    if (env.AI && typeof (env.AI as AiBinding).run === "function") {
-      ai = env.AI as AiBinding;
-    }
-  } catch {
-    ai = null;
-  }
-  if (!ai) return { unavailable: true, reason: "no-binding" };
-
+function insightsCall(input: InsightsRequest) {
   const locale = normalizeLocale(input.locale);
+  const provider = normalizeProvider(input.provider);
+  const positions = input.positions.toSorted(
+    (a, b) => b.marketValue - a.marketValue,
+  );
+  const messages: ChatMessage[] = [
+    { role: "system", content: SYSTEM_PROMPTS[locale] },
+    { role: "user", content: buildPrompt({ ...input, positions }, locale) },
+  ];
+  return [
+    provider,
+    messages,
+    input.apiKey,
+    {
+      model: normalizeModel(provider, input.model),
+      maxTokens: MAX_TOKENS,
+      temperature: TEMPERATURE,
+    },
+  ] as const;
+}
+
+export async function generateInsights(
+  input: InsightsRequest,
+): Promise<{ text: string } | { unavailable: true; reason: string }> {
   try {
-    const res = (await ai.run(MODEL, {
-      messages: [
-        { role: "system", content: SYSTEM_PROMPTS[locale] },
-        { role: "user", content: buildPrompt(input, locale) },
-      ],
-      max_tokens: 700,
-    })) as { response?: unknown };
-    const text =
-      typeof res?.response === "string" ? res.response.trim() : "";
-    if (!text) return { unavailable: true, reason: "ai-error" };
-    return { text };
+    return await chatWithProvider(...insightsCall(input));
   } catch (err) {
-    console.error("[ai] insights generation failed:", err);
     const msg = err instanceof Error ? err.message : String(err);
-    return { unavailable: true, reason: `ai-error: ${msg.slice(0, 160)}` };
+    // Log the short code only: a vendor's error text can quote the user's key.
+    console.error("[ai] insights generation failed:", msg.split(":")[0]);
+    return {
+      unavailable: true,
+      reason: /^(no-binding|ai-error)$|-needs-key$/.test(msg)
+        ? msg
+        : `ai-error: ${msg.slice(0, 160)}`,
+    };
   }
 }
 
-/**
- * Streaming variant of generateInsights — yields raw text tokens as the
- * model produces them (Workers AI `stream: true` returns an SSE stream of
- * `data: {"response": "<token>"}` events).
- * Throws when the AI binding is missing or the stream yields nothing.
- */
-export async function* generateInsightsStream(
-  input: InsightInput,
+/** Streaming variant: yields text as the picked model writes it, throws on failure. */
+export function generateInsightsStream(
+  input: InsightsRequest,
 ): AsyncGenerator<string, void, unknown> {
-  type AiBinding = {
-    run: (
-      model: string,
-      params: unknown,
-    ) => Promise<ReadableStream<Uint8Array>>;
-  };
-  let ai: AiBinding | null = null;
-  try {
-    const env = getCloudflareContext().env as { AI?: unknown };
-    if (env.AI && typeof (env.AI as AiBinding).run === "function") {
-      ai = env.AI as AiBinding;
-    }
-  } catch {
-    ai = null;
-  }
-  if (!ai) throw new Error("AI unavailable (no binding)");
-
-  const locale = normalizeLocale(input.locale);
-  const stream = await ai.run(MODEL, {
-    messages: [
-      { role: "system", content: SYSTEM_PROMPTS[locale] },
-      { role: "user", content: buildPrompt(input, locale) },
-    ],
-    max_tokens: 700,
-    stream: true,
-  });
-
-  const reader = stream.getReader();
-  const decoder = new TextDecoder();
-  let buf = "";
-  let yielded = false;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += decoder.decode(value, { stream: true });
-      // Split on event boundaries; the trailing fragment stays buffered
-      // so a JSON payload split across TCP chunks reassembles correctly.
-      const parts = buf.split("\n\n");
-      buf = parts.pop() ?? "";
-      for (const part of parts) {
-        for (const line of part.split("\n")) {
-          const t = line.trim();
-          if (!t.startsWith("data:")) continue;
-          const data = t.slice(5).trim();
-          if (data === "[DONE]") return;
-          try {
-            const json = JSON.parse(data) as { response?: unknown };
-            if (typeof json.response === "string" && json.response) {
-              yielded = true;
-              yield json.response;
-            }
-          } catch {
-            // Not a complete JSON event — skip it.
-          }
-        }
-      }
-    }
-  } finally {
-    reader.releaseLock();
-  }
-  if (!yielded) throw new Error("ai-error: empty stream");
+  return chatWithProviderStream(...insightsCall(input));
 }

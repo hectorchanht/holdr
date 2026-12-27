@@ -334,7 +334,6 @@ function HoldingsTable({
       void utils.portfolio.flair.invalidate();
       void utils.portfolio.equityCurve.invalidate();
       void utils.portfolio.xirr.invalidate();
-      void utils.portfolio.insights.invalidate();
     },
   });
   const txnsQuery = api.portfolio.transactions.useQuery(
@@ -2080,7 +2079,7 @@ const WIDGET_DEFS: WidgetDef[] = [
     icon: Sparkles,
     defaultSpan: "half",
     defaultOpen: false,
-    info: "Cloudflare Workers AI reads your portfolio and writes a plain-English brief: concentration, winners, losers, and one suggestion. Cached for 24h per snapshot.",
+    info: "The AI you pick (free Cloudflare models, or your own OpenAI/Anthropic key) reads your portfolio and writes a plain-English brief: concentration, winners, losers, and one suggestion. Cached for 24h in this browser.",
   },
   {
     id: "ai-chat",

@@ -32,7 +32,7 @@ import { getPriceHistory } from "~/server/price-history";
 import { buildByPlatform, type PlatformTotal } from "~/server/platform-totals";
 import { countBuyStreak, maxDrawdown } from "~/server/hands";
 import { computeFlair } from "~/server/wsb";
-import { generateInsights } from "~/server/ai";
+import { generateInsights, insightsInputSchema } from "~/server/ai";
 import {
   importIbkrTrades as mergeIbkrTrades,
   curveTradeLegs,
@@ -910,54 +910,14 @@ export const portfolioRouter = createTRPCRouter({
   }),
 
   /**
-   * AI-generated portfolio insights via Cloudflare Workers AI.
-   * Takes a compact client-built snapshot (USD) — the client caches
-   * results in localStorage for 24h so we don't regenerate on every load.
+   * AI-generated portfolio insights from the provider the user picked.
+   * Takes a compact client-built snapshot (USD). A mutation, because the input
+   * can hold the user's API key and a query would put it in the URL.
    */
   insights: publicProcedure
-    .input(
-      z.object({
-        positions: z
-          .array(
-            z.object({
-              symbol: z.string().max(12),
-              marketValue: z.number(),
-              totalPL: z.number(),
-              totalPLPct: z.number().nullable(),
-              dayPL: z.number().nullable(),
-              weightPct: z.number(),
-            }),
-          )
-          .max(200),
-        totals: z.object({
-          marketValue: z.number(),
-          dayPL: z.number().nullable(),
-          totalPL: z.number().nullable(),
-          totalPLPct: z.number().nullable(),
-        }),
-        recentTrades: z
-          .array(
-            z.object({
-              symbol: z.string().max(12),
-              type: z.string().max(4),
-              quantity: z.number(),
-              price: z.number(),
-              date: z.string().max(10),
-            }),
-          )
-          .max(10)
-          .default([]),
-        // Reply language for the AI insights (see ~/server/ai.ts).
-        locale: z.enum(["en", "zh-Hant", "zh-Hans"]).default("en"),
-      }),
-    )
-    .query(async ({ input }) => {
-      // Defense in depth: cap the prompt at the top 200 positions by
-      // value (zod already enforces .max(200) on the input).
-      const positions = input.positions
-        .toSorted((a, b) => b.marketValue - a.marketValue)
-        .slice(0, 200);
-      const result = await generateInsights({ ...input, positions });
+    .input(insightsInputSchema)
+    .mutation(async ({ input }) => {
+      const result = await generateInsights(input);
       return { ...result, generatedAt: new Date().toISOString() };
     }),
 

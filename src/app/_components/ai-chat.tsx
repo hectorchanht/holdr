@@ -8,74 +8,23 @@ import { Button, IconButton, Selector, TextInput } from "@astryxdesign/core";
 import { api, type RouterOutputs } from "~/trpc/react";
 import { AstryxScope } from "~/app/_components/astryx-scope";
 import { ChoiceButton } from "~/app/_components/buttons";
+import {
+  aiErrorMessage,
+  aiPick,
+  setAiSettings as setSettings,
+  useAiSettings,
+} from "~/app/_components/ai-settings";
 import { useLocale } from "~/app/_components/locale";
 import { InfoTip, TypingDots } from "~/app/_components/ui";
 
 type Summary = RouterOutputs["portfolio"]["summary"];
-type AiMeta = RouterOutputs["ai"]["meta"];
 
 interface ChatMsg {
   role: "user" | "assistant";
   content: string;
 }
 
-const SETTINGS_KEY = "holdr.ai-chat-settings";
 const HISTORY_KEY = "holdr.ai-chat-history";
-
-interface ChatSettings {
-  provider: string;
-  apiKey: string;
-  skills: string[];
-  tone: string;
-  length: string;
-  temperature: number;
-  maxTokens: number;
-  model: string;
-  emojis: boolean;
-  followUps: boolean;
-  /** Per-section locale override; empty = use global. */
-  locale: string;
-}
-
-const DEFAULT_SETTINGS: ChatSettings = {
-  provider: "cloudflare",
-  apiKey: "",
-  skills: [],
-  tone: "analyst",
-  length: "medium",
-  temperature: 0.7,
-  maxTokens: 1000,
-  model: "",
-  emojis: true,
-  followUps: true,
-  locale: "",
-};
-
-function loadSettings(defaultSkills: string[]): ChatSettings {
-  try {
-    const raw = window.localStorage.getItem(SETTINGS_KEY);
-    if (raw) {
-      const s = JSON.parse(raw) as Partial<ChatSettings>;
-      return {
-        ...DEFAULT_SETTINGS,
-        provider: typeof s.provider === "string" ? s.provider : DEFAULT_SETTINGS.provider,
-        apiKey: typeof s.apiKey === "string" ? s.apiKey : DEFAULT_SETTINGS.apiKey,
-        skills: Array.isArray(s.skills) ? s.skills : defaultSkills,
-        tone: typeof s.tone === "string" ? s.tone : DEFAULT_SETTINGS.tone,
-        length: typeof s.length === "string" ? s.length : DEFAULT_SETTINGS.length,
-        temperature: typeof s.temperature === "number" ? s.temperature : DEFAULT_SETTINGS.temperature,
-        maxTokens: typeof s.maxTokens === "number" ? s.maxTokens : DEFAULT_SETTINGS.maxTokens,
-        model: typeof s.model === "string" ? s.model : DEFAULT_SETTINGS.model,
-        emojis: typeof s.emojis === "boolean" ? s.emojis : DEFAULT_SETTINGS.emojis,
-        followUps: typeof s.followUps === "boolean" ? s.followUps : DEFAULT_SETTINGS.followUps,
-        locale: typeof s.locale === "string" ? s.locale : DEFAULT_SETTINGS.locale,
-      };
-    }
-  } catch {
-    /* ignore */
-  }
-  return { ...DEFAULT_SETTINGS, skills: defaultSkills };
-}
 
 function loadHistory(): ChatMsg[] {
   try {
@@ -108,9 +57,7 @@ export function AiChat({
     () => (meta?.skills ?? []).filter((s) => s.defaultOn).map((s) => s.id),
     [meta],
   );
-  const [settings, setSettings] = useState<ChatSettings>(() =>
-    loadSettings(defaultSkills),
-  );
+  const settings = useAiSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMsg[]>(() => loadHistory());
   const [input, setInput] = useState("");
@@ -127,14 +74,6 @@ export function AiChat({
       );
     }
   }, [meta, defaultSkills]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-    } catch {
-      /* ignore */
-    }
-  }, [settings]);
 
   useEffect(() => {
     try {
@@ -176,13 +115,9 @@ export function AiChat({
     };
   }, [rows, totals, txns, locale]);
 
-  const providerMeta = meta?.providers.find((p) => p.id === settings.provider);
-  const needsKey = providerMeta?.needsKey && !settings.apiKey.trim();
-  // Guard against a stored model ID from a different provider (stale localStorage).
-  const effectiveModel =
-    providerMeta?.models.some((m) => m.id === settings.model)
-      ? settings.model
-      : providerMeta?.models[0]?.id ?? "";
+  const pick = aiPick(settings, meta?.providers ?? []);
+  const providerMeta = meta?.providers.find((p) => p.id === pick?.provider);
+  const needsKey = pick?.needsKey && !pick.apiKey;
 
   // Streaming state: tokens append to the last assistant message live.
   // requestIdRef invalidates a superseded stream; abortRef cancels it.
@@ -192,19 +127,6 @@ export function AiChat({
 
   /** True while waiting for / streaming a response. */
   const isLoading = streaming;
-
-  /** Map a stream error to the friendly message the UI shows. */
-  function friendlyError(msg: string): string {
-    return msg.includes("no-binding") || msg.includes("AI_UNAVAILABLE")
-      ? "AI is unavailable right now. Try again in a bit."
-      : msg.includes("needs-key") || msg.includes("NEEDS_API_KEY")
-        ? "This provider needs an API key — open settings and add one."
-        : msg.startsWith("openai-") ||
-            msg.startsWith("anthropic-") ||
-            msg.startsWith("PROVIDER_ERROR")
-          ? `Provider error: ${msg.replace("PROVIDER_ERROR: ", "").slice(0, 160)}`
-          : "Couldn't get an answer. Try again.";
-  }
 
   const send = useCallback((question?: string) => {
     const q = (question ?? input).trim();
@@ -224,14 +146,14 @@ export function AiChat({
       history,
       portfolio: snapshot,
       locale,
-      provider: settings.provider,
-      apiKey: settings.apiKey || null,
+      provider: pick?.provider ?? settings.provider,
+      apiKey: pick?.apiKey ? pick.apiKey : null,
       skills: settings.skills,
       tone: settings.tone,
       length: settings.length,
       temperature: settings.temperature,
       maxTokens: settings.maxTokens,
-      model: effectiveModel === providerMeta?.models[0]?.id ? null : effectiveModel || null,
+      model: pick?.model ?? null,
       emojis: settings.emojis,
       followUps: settings.followUps,
     };
@@ -306,11 +228,11 @@ export function AiChat({
         if (e instanceof DOMException && e.name === "AbortError") return;
         if (reqId !== requestIdRef.current) return; // stopped
         const msg = e instanceof Error ? e.message : String(e);
-        setError(friendlyError(msg));
+        setError(aiErrorMessage(msg));
         setStreaming(false);
       }
     })();
-  }, [input, streaming, messages, snapshot, locale, settings, effectiveModel, providerMeta]);
+  }, [input, streaming, messages, snapshot, locale, settings, pick]);
 
   /** Stop button: abort the in-flight stream; a partial reply stays. */
   const stop = useCallback(() => {
@@ -417,7 +339,7 @@ export function AiChat({
                       value: m.id,
                       label: m.name,
                     }))}
-                    value={effectiveModel}
+                    value={pick?.model}
                     onChange={(v) =>
                       setSettings((s) => ({
                         ...s,
@@ -430,7 +352,7 @@ export function AiChat({
                 </AstryxScope>
                 <p className="mt-1 text-[11px] text-zinc-600">
                   {providerMeta!.models.length} models available
-                  {settings.provider === "cloudflare"
+                  {!providerMeta!.needsKey
                     ? " — free via Workers AI"
                     : " — billed to your API key"}
                 </p>
@@ -447,9 +369,12 @@ export function AiChat({
                   type="password"
                   label={`${providerMeta.name} API key`}
                   isLabelHidden
-                  value={settings.apiKey}
+                  value={pick?.apiKey ?? ""}
                   onChange={(v) =>
-                    setSettings((s) => ({ ...s, apiKey: v.trim() }))
+                    setSettings((s) => ({
+                      ...s,
+                      apiKeys: { ...s.apiKeys, [providerMeta.id]: v.trim() },
+                    }))
                   }
                   placeholder="sk-…"
                   autoComplete="off"
@@ -457,7 +382,7 @@ export function AiChat({
                 />
               </AstryxScope>
               <p className="mt-1 text-xs text-zinc-600">
-                Stored only in this browser. Sent with your chat requests,
+                Stored only in this browser. Sent with your AI requests,
                 never saved on the server.
               </p>
             </div>
@@ -537,7 +462,7 @@ export function AiChat({
                 }
                 className="mt-1 w-full accent-violet-500"
               />
-              <p className="text-[11px] text-zinc-600">0 = precise, 1 = creative</p>
+              <p className="text-[11px] text-zinc-600">{providerMeta?.needsKey ? "Workers AI models only" : "0 = precise, 1 = creative"}</p>
             </div>
             <div>
               <label className="text-xs text-zinc-600 dark:text-zinc-400">
