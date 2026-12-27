@@ -44,8 +44,9 @@
   },
   {
    "kind": "localStorage",
-   "name": "holdr.ai.*",
-   "ok": "AI insight text cache per prompt key, not records; same Holding-view caveat as the chat"
+   "name": "holdr.ai.*.*",
+   "file": "src/app/_components/insights.tsx",
+   "ok": "AI insight text cache, one entry per AI provider and prompt hash (insights-request.ts), not records; same Holding-view caveat as the chat"
   },
   {
    "kind": "localStorage",
@@ -55,7 +56,13 @@
   {
    "kind": "localStorage",
    "name": "holdr.ai-chat-settings",
-   "ok": "AI provider preferences and key"
+   "ok": "AI provider, model and tone preferences; no key (backups export this entry)"
+  },
+  {
+   "kind": "localStorage",
+   "name": "holdr.ai-keys",
+   "file": "src/app/_components/ai-settings.ts",
+   "ok": "the user's own AI API keys, one per vendor id, config not records; never in a backup"
   },
   {
    "kind": "localStorage",
