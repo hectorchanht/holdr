@@ -175,9 +175,14 @@ async function* streamCloudflare(
           if (data === "[DONE]") return;
           try {
             const json = JSON.parse(data) as { response?: unknown };
-            if (typeof json.response === "string" && json.response) {
+            // A token of digits only arrives as a JSON number.
+            const token =
+              typeof json.response === "number"
+                ? String(json.response)
+                : json.response;
+            if (typeof token === "string" && token) {
               yielded = true;
-              yield json.response;
+              yield token;
             }
           } catch {
             // Not a complete JSON event — skip it.
