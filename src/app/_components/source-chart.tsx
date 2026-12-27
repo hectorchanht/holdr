@@ -12,6 +12,7 @@ import {
   type MouseEventParams,
   type Time,
 } from "lightweight-charts";
+import { SourceChip } from "~/app/_components/buttons";
 import {
   chartDayToIso,
   stackLayers,
@@ -292,17 +293,11 @@ export function SourceStackChart({
           const off = hidden.has(l.key);
           const latest = l.points[l.points.length - 1]!.value;
           return (
-            <button
+            <SourceChip
               key={l.key}
-              type="button"
+              shown={!off}
               onClick={() => toggle(l.key)}
-              aria-pressed={!off}
               title={`${off ? "Show" : "Hide"} ${l.label}`}
-              className={`flex min-h-[44px] items-center gap-2 rounded-full border px-3.5 text-sm font-semibold transition-opacity ${
-                off
-                  ? "border-zinc-700 bg-zinc-800/40 text-zinc-500 opacity-50"
-                  : "border-zinc-600 bg-zinc-800 text-zinc-200"
-              }`}
             >
               <span
                 className="inline-block h-2.5 w-2.5 shrink-0 rounded-full"
@@ -312,7 +307,7 @@ export function SourceStackChart({
               <span className="tabular-nums text-zinc-400">
                 {(formatAxisMoney ?? formatMoney)(latest)}
               </span>
-            </button>
+            </SourceChip>
           );
         })}
       </div>

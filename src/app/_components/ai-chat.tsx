@@ -7,6 +7,7 @@ import { Button, IconButton, Selector, TextInput } from "@astryxdesign/core";
 
 import { api, type RouterOutputs } from "~/trpc/react";
 import { AstryxScope } from "~/app/_components/astryx-scope";
+import { ChoiceButton } from "~/app/_components/buttons";
 import { useLocale } from "~/app/_components/locale";
 import { InfoTip, TypingDots } from "~/app/_components/ui";
 
@@ -386,21 +387,17 @@ export function AiChat({
             </div>
             <div className="mt-2 flex flex-wrap gap-2">
               {(meta?.providers ?? []).map((p) => (
-                <button
+                <ChoiceButton
                   key={p.id}
-                  type="button"
+                  tone="emerald"
+                  selected={settings.provider === p.id}
                   onClick={() =>
                     setSettings((s) => ({ ...s, provider: p.id, model: "" }))
                   }
                   title={p.description}
-                  className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition ${
-                    settings.provider === p.id
-                      ? "border-emerald-600 bg-emerald-950/50 text-emerald-300"
-                      : "border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-600 dark:text-zinc-400 hover:border-zinc-600"
-                  }`}
                 >
                   {p.name}
-                </button>
+                </ChoiceButton>
               ))}
             </div>
             {(providerMeta?.models?.length ?? 0) > 0 && (
@@ -476,19 +473,15 @@ export function AiChat({
                 { id: "zh-Hant", name: "繁" },
                 { id: "zh-Hans", name: "简" },
               ].map((l) => (
-                <button
+                <ChoiceButton
                   key={l.id}
-                  type="button"
+                  tone="violet"
+                  selected={settings.locale === l.id}
                   onClick={() => setSettings((s) => ({ ...s, locale: l.id }))}
                   title={l.id ? `Reply in ${l.name}` : `Use global AI language (${globalAiLocale})`}
-                  className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-                    settings.locale === l.id
-                      ? "border-violet-600 bg-violet-950/50 text-violet-300"
-                      : "border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-500 hover:border-zinc-600"
-                  }`}
                 >
                   {l.name}
-                </button>
+                </ChoiceButton>
               ))}
             </div>
           </div>
@@ -498,19 +491,15 @@ export function AiChat({
             </div>
             <div className="mt-2 flex flex-wrap gap-2">
               {(meta?.tones ?? []).map((t) => (
-                <button
+                <ChoiceButton
                   key={t.id}
-                  type="button"
+                  tone="violet"
+                  selected={settings.tone === t.id}
                   onClick={() => setSettings((s) => ({ ...s, tone: t.id }))}
                   title={t.description}
-                  className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-                    settings.tone === t.id
-                      ? "border-violet-600 bg-violet-950/50 text-violet-300"
-                      : "border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-500 hover:border-zinc-600"
-                  }`}
                 >
                   {t.name}
-                </button>
+                </ChoiceButton>
               ))}
             </div>
           </div>
@@ -520,19 +509,15 @@ export function AiChat({
             </div>
             <div className="mt-2 flex flex-wrap gap-2">
               {(meta?.lengths ?? []).map((l) => (
-                <button
+                <ChoiceButton
                   key={l.id}
-                  type="button"
+                  tone="violet"
+                  selected={settings.length === l.id}
                   onClick={() => setSettings((s) => ({ ...s, length: l.id }))}
                   title={l.description}
-                  className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-                    settings.length === l.id
-                      ? "border-violet-600 bg-violet-950/50 text-violet-300"
-                      : "border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-500 hover:border-zinc-600"
-                  }`}
                 >
                   {l.name}
-                </button>
+                </ChoiceButton>
               ))}
             </div>
           </div>
@@ -573,29 +558,21 @@ export function AiChat({
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
+            <ChoiceButton
+              tone="violet"
+              selected={settings.emojis}
               onClick={() => setSettings((s) => ({ ...s, emojis: !s.emojis }))}
-              className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-                settings.emojis
-                  ? "border-violet-600 bg-violet-950/50 text-violet-300"
-                  : "border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-500"
-              }`}
             >
               {settings.emojis ? "✓ " : ""}Emojis
-            </button>
-            <button
-              type="button"
+            </ChoiceButton>
+            <ChoiceButton
+              tone="violet"
+              selected={settings.followUps}
               onClick={() => setSettings((s) => ({ ...s, followUps: !s.followUps }))}
               title="End replies with suggested follow-up questions"
-              className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-                settings.followUps
-                  ? "border-violet-600 bg-violet-950/50 text-violet-300"
-                  : "border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-500"
-              }`}
             >
               {settings.followUps ? "✓ " : ""}Follow-up suggestions
-            </button>
+            </ChoiceButton>
           </div>
           <div>
             <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
@@ -603,21 +580,16 @@ export function AiChat({
             </div>
             <div className="mt-2 flex flex-wrap gap-2">
               {(meta?.skills ?? []).map((s) => {
-                const on = settings.skills.includes(s.id);
                 return (
-                  <button
+                  <ChoiceButton
                     key={s.id}
-                    type="button"
+                    tone="sky"
+                    selected={settings.skills.includes(s.id)}
                     onClick={() => toggleSkill(s.id)}
                     title={s.description}
-                    className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
-                      on
-                        ? "border-sky-600 bg-sky-950/50 text-sky-300"
-                        : "border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 text-zinc-500 hover:border-zinc-600"
-                    }`}
                   >
                     {s.name}
-                  </button>
+                  </ChoiceButton>
                 );
               })}
             </div>

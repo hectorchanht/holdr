@@ -20,13 +20,13 @@ import {
   ArrowUpDown,
   ChevronLeft,
   ChevronRight,
-  Info,
   Search,
   X,
 } from "lucide-react";
 import { Button, IconButton, Selector, TextInput } from "@astryxdesign/core";
 
 import { AstryxScope } from "~/app/_components/astryx-scope";
+import { InfoButton } from "~/app/_components/buttons";
 
 /**
  * Small ⓘ that explains a section. Hover/focus shows it on desktop,
@@ -63,9 +63,8 @@ export function InfoTip({ text }: { text: string }) {
     <span
       className="relative inline-block align-middle"
       onClick={(e) => e.stopPropagation()}
-    >      <button
-        type="button"
-        aria-label="What is this?"
+    >
+      <InfoButton
         onClick={() => {
           if (hoverOpened.current) {
             hoverOpened.current = false; // consume: this click is the same tap
@@ -83,10 +82,7 @@ export function InfoTip({ text }: { text: string }) {
         }}
         onFocus={() => setOpen(true)}
         onBlur={() => setOpen(false)}
-        className="ml-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full border border-zinc-600 align-middle text-zinc-600 dark:text-zinc-400 hover:border-zinc-300 hover:text-zinc-800 dark:text-zinc-200"
-      >
-        <Info size={10} strokeWidth={2.5} />
-      </button>
+      />
       {open && (
         <span
           ref={tipRef}
