@@ -23,7 +23,7 @@ vi.mock("~/server/db", () => ({ getAuthDb: () => { throw new Error("must use D1"
 import { POST as nextAuthPost } from "./[...nextauth]/route";
 import { POST as verifyCode } from "./verify-code/route";
 import { createD1Adapter } from "~/server/d1-adapter";
-import { d1CodeStore, mintSignInCode, SEND_LIMIT_IP } from "~/server/signin-code";
+import { d1CodeStore, mintSignInCode, SEND_LIMIT_IP, VERIFY_LIMIT_EMAIL, VERIFY_LIMIT_IP } from "~/server/signin-code";
 import { d1Shim, freshSqlite } from "~/server/sqlite-d1.test-util";
 
 const EMAIL = "a@example.com";
@@ -105,6 +105,23 @@ describe("POST /api/auth/verify-code", () => {
     expect(res.status).toBe(401);
     expect(res.headers.get("set-cookie")).toBeNull();
     expect(sessions()).toBe(0);
+  });
+
+  it("guessing across fresh codes is cut off per email, right code included", async () => {
+    for (let i = 0; i < VERIFY_LIMIT_EMAIL; i++) {
+      const code = await mint(); // a new code resets its own 5-try limit
+      expect((await post(JSON.stringify({ email: EMAIL, code: code === "000000" ? "111111" : "000000" }))).status).toBe(401);
+    }
+    const res = await post(JSON.stringify({ email: EMAIL, code: await mint() }));
+    expect(res.status).toBe(429);
+    expect(res.headers.get("set-cookie")).toBeNull();
+    expect(sessions()).toBe(0);
+  });
+
+  it("guessing across many emails is cut off per IP", async () => {
+    const tryEmail = (i: number) => post(JSON.stringify({ email: `x${i}@example.com`, code: "000000" }));
+    for (let i = 0; i < VERIFY_LIMIT_IP; i++) expect((await tryEmail(i)).status).toBe(401);
+    expect((await tryEmail(VERIFY_LIMIT_IP)).status).toBe(429);
   });
 
   it.each(["not json", "{}", '{"email":["a@example.com"],"code":123456}'])("400s on %s", async (body) => {

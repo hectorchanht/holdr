@@ -214,6 +214,29 @@ describe("longbridge", () => {
     expect(net.lbPositions).not.toHaveBeenCalled();
   });
 
+  it("a broker failure leaves the previous snapshot and hides the cause", async () => {
+    await seedCred("longbridge:u1", JSON.stringify(LB_KEYS));
+    await seedPosition("longbridge", "longbridge:u1:HK", "KEEP");
+    net.lbOrders.mockRejectedValue(new Error("boom lb-secret"));
+    await expect(api("u1").longbridge.sync()).rejects.toThrow("Longbridge sync failed unexpectedly.");
+    expect(await positions()).toEqual(["longbridge|longbridge:u1:HK|KEEP|1"]);
+  });
+
+  it("status and disconnect touch only the caller's rows and credential", async () => {
+    await seedCred("longbridge:u1", JSON.stringify(LB_KEYS));
+    await seedCred("longbridge:u2", JSON.stringify(LB_KEYS));
+    await seedPosition("longbridge", "longbridge:u1:HK", "MINE");
+    await seedPosition("longbridge", "longbridge:u2:HK", "THEIRS");
+    const s = await api("u1").longbridge.status();
+    expect(s).toMatchObject({ configured: true, positionCount: 1, positions: [{ accountNumber: "HK", symbol: "MINE" }] });
+    expect(await api().longbridge.status()).toMatchObject({ configured: false, positions: [] });
+
+    await api("u1").longbridge.clearCredentials();
+    expect(await positions()).toEqual(["longbridge|longbridge:u2:HK|THEIRS|1"]);
+    expect(await api("u1").longbridge.savedCredentials()).toEqual({ saved: false });
+    expect(await api("u2").longbridge.savedCredentials()).toEqual({ saved: true });
+  });
+
   it("asks to reconnect when the stored credential is corrupt", async () => {
     await seedCred("longbridge:u1", "not json");
     await expect(api("u1").longbridge.sync()).rejects.toThrow(/corrupt/);
@@ -246,6 +269,69 @@ describe("questrade", () => {
       "Questrade sync failed unexpectedly.",
     );
     expect(await positions()).toEqual(["questrade|questrade:111|KEEP|1"]);
+  });
+
+  it("a saved-credential sync spends the stored token and stores the rotated one", async () => {
+    await seedCred("questrade:u1", "stored", "https://old/");
+    await seedCred("questrade:u2", "theirs", "https://old/");
+    await api("u1").questrade.sync();
+    expect(net.qtExchange).toHaveBeenLastCalledWith("stored", { practice: false });
+    // Tokens are single-use: keeping the spent one would lock the user out.
+    net.qtExchange.mockResolvedValue({ accessToken: "at", refreshToken: "rotated-2", apiServer: "https://api02/", expiresIn: 1800 });
+    await api("u1").questrade.sync();
+    expect(net.qtExchange).toHaveBeenLastCalledWith("rotated", { practice: false });
+    expect(await api("u1").questrade.exportCredentials()).toEqual({ refreshToken: "rotated-2", apiServer: "https://api02/" });
+    expect(await api("u2").questrade.exportCredentials()).toMatchObject({ refreshToken: "theirs" });
+  });
+
+  it("keeps the rotated token even when the data calls then fail", async () => {
+    await seedCred("questrade:u1", "stored");
+    await seedPosition("questrade", "questrade:111", "KEEP");
+    net.qtPositions.mockRejectedValue(new Error("down"));
+    await expect(api("u1").questrade.sync()).rejects.toThrow("Questrade sync failed unexpectedly.");
+    expect((await api("u1").questrade.exportCredentials()).refreshToken).toBe("rotated");
+    expect(await positions()).toEqual(["questrade|questrade:111|KEEP|1"]);
+  });
+
+  it("asks to reconnect when the server key changed, without calling Questrade", async () => {
+    await seedCred("questrade:u1", "stored");
+    process.env.CREDENTIALS_KEY = Buffer.alloc(32, 9).toString("base64");
+    await expect(api("u1").questrade.sync()).rejects.toThrow(/could not be decrypted.*connect again/);
+    expect(net.qtExchange).not.toHaveBeenCalled();
+  });
+
+  it("files each trade and dividend under its own account", async () => {
+    const activity = (type: string, symbol: string, over: object = {}) => ({
+      tradeDate: "2026-01-05T00:00:00-05:00", transactionDate: null, settlementDate: null, action: "Buy",
+      symbol, symbolId: 1, description: null, currency: "USD", quantity: 2, price: 10,
+      grossAmount: null, commission: -1, netAmount: 7, type, ...over,
+    });
+    net.qtAccounts.mockResolvedValue([{ number: "111" }, { number: "222" }]);
+    net.qtActivities
+      .mockResolvedValueOnce([activity("Dividends", "SHOP", { currency: "CAD" }), activity("Trades", "SHOP")])
+      .mockResolvedValueOnce([activity("Trades", "MSFT", { action: "Sell" }), activity("Dividends", "MSFT")]);
+    await api().questrade.sync({ refreshToken: "t" });
+    expect((await trades()).sort()).toEqual(["questrade:111|SHOP|2|USD", "questrade:222|MSFT|-2|USD"]);
+    const cash = await db.brokerCashFlow.findMany({ orderBy: [{ dateTime: "asc" }] });
+    expect(cash.map((c) => `${c.broker}|${c.accountId}|${c.symbol}|${c.amount}|${c.currency}`).sort()).toEqual([
+      "questrade|questrade:111|SHOP|7|CAD", "questrade|questrade:222|MSFT|7|USD",
+    ]);
+  });
+
+  it("an empty account list is an error, not an emptied snapshot", async () => {
+    await seedPosition("questrade", "questrade:111", "KEEP");
+    net.qtAccounts.mockResolvedValue([]);
+    await expect(api().questrade.sync({ refreshToken: "t" })).rejects.toThrow(/no accounts/);
+    expect(await positions()).toEqual(["questrade|questrade:111|KEEP|1"]);
+  });
+
+  it("only the owner can export or clear a saved token", async () => {
+    await seedCred("questrade:u1", "stored");
+    await expect(api("u2").questrade.exportCredentials()).rejects.toThrow(/No saved credentials/);
+    await api("u2").questrade.clearCredentials();
+    expect(await api("u1").questrade.savedCredentials()).toEqual({ saved: true });
+    await api("u1").questrade.clearCredentials();
+    expect(await api("u1").questrade.savedCredentials()).toEqual({ saved: false });
   });
 
   // KNOWN BUG: rows are keyed "questrade:<account>" with no user id and
