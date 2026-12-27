@@ -63,6 +63,15 @@ describe("the picked provider answers", () => {
     expect(run.mock.calls[0]![0]).toBe(model);
   });
 
+  it("Workers AI sends a digits-only token as a JSON number: the figures stay in the answer", async () => {
+    const events = ["AAPL is ", 44, ".", 9, "% of $", 1, ",", "000", " and ", 0, "% cash"];
+    run.mockResolvedValue(
+      new Response(events.map((response) => `data: ${JSON.stringify({ response })}\n\n`).join("") + "data: [DONE]\n\n").body,
+    );
+    const tokens = (await ask({})).split("\n\n").filter((e) => e.startsWith('data: "'));
+    expect(tokens.map((e) => JSON.parse(e.slice(6)) as string).join("")).toBe("AAPL is 44.9% of $1,000 and 0% cash");
+  });
+
   it("no pick: the default Workers AI model, capped at 700 tokens", async () => {
     expect(await ask({})).toContain("from workers ai");
     expect(run).toHaveBeenCalledWith(PROVIDERS[0].models[0].id, expect.objectContaining({ max_tokens: 700 }));
