@@ -3,6 +3,7 @@ import {
   type AiLocale,
   type InsightInput,
 } from "~/server/ai";
+import { lockAiText } from "~/server/ai-script";
 import { normalizeSkills, SKILLS } from "~/server/ai-skills";
 import {
   normalizeLength,
@@ -159,5 +160,5 @@ export async function chat(input: ChatInput): Promise<{ text: string }> {
       maxTokens: input.maxTokens,
     },
   );
-  return { text };
+  return { text: await lockAiText(text, normalizeLocale(input.locale)) };
 }

@@ -21,6 +21,7 @@ import {
   type EquityPoint,
   type InvestedPoint,
 } from "./equity-chart-data";
+import { ChartTip, type ChartTipHandle } from "./float-popup";
 
 const CHART_HEIGHT = 240;
 const INVESTED_COLOR = "#a1a1aa";
@@ -52,7 +53,7 @@ export function InvestedValueChart({
   formatAxisMoney?: (v: number) => string;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const tipRef = useRef<HTMLDivElement | null>(null);
+  const tipRef = useRef<ChartTipHandle | null>(null);
   const tipDateRef = useRef<HTMLDivElement | null>(null);
   const tipRowsRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<{
@@ -137,11 +138,10 @@ export function InvestedValueChart({
 
     chart.subscribeCrosshairMove((param: MouseEventParams<Time>) => {
       const tip = tipRef.current;
-      const host = containerRef.current;
       const api = apiRef.current;
-      if (tip === null || host === null || api === null) return;
+      if (tip === null || api === null) return;
       if (param.point === undefined || param.time === undefined) {
-        tip.style.display = "none";
+        tip.hide();
         return;
       }
       const vDatum = param.seriesData.get(api.value) as
@@ -156,7 +156,7 @@ export function InvestedValueChart({
         iDatum === undefined ||
         !("value" in iDatum)
       ) {
-        tip.style.display = "none";
+        tip.hide();
         return;
       }
       const fmt = formatRef.current;
@@ -186,14 +186,7 @@ export function InvestedValueChart({
           tipRowsRef.current.append(row);
         }
       }
-      tip.style.display = "block";
-      const x = param.point.x;
-      const y = param.point.y;
-      const tipW = tip.offsetWidth;
-      const tipH = tip.offsetHeight;
-      const hostW = host.clientWidth;
-      tip.style.left = `${x + 12 + tipW > hostW ? x - tipW - 12 : x + 12}px`;
-      tip.style.top = `${Math.max(0, y - tipH - 12)}px`;
+      tip.showAt(param.point);
     });
 
     const ro = new ResizeObserver((entries) => {
@@ -262,13 +255,10 @@ export function InvestedValueChart({
         </span>
       </div>
       <div ref={containerRef} className="relative h-[240px] w-full">
-        <div
-          ref={tipRef}
-          className="pointer-events-none absolute left-0 top-0 z-10 hidden rounded-lg border border-zinc-700 bg-zinc-900/95 px-2.5 py-1.5 shadow-xl"
-        >
+        <ChartTip ref={tipRef} hostRef={containerRef}>
           <div ref={tipDateRef} className="text-[11px] text-zinc-400" />
           <div ref={tipRowsRef} className="mt-0.5 space-y-0.5" />
-        </div>
+        </ChartTip>
       </div>
     </div>
   );

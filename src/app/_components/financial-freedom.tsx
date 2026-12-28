@@ -528,7 +528,7 @@ export function FinancialFreedom({
                 <div className="text-[clamp(1rem,4.5vw,1.5rem)] font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
                   {fmt(annualDivUsd)}
                 </div>
-                <div className="truncate text-xs text-zinc-500">
+                <div className="text-xs text-zinc-500">
                   dividends / yr (last 12m)
                   <InfoTip text="Sum of your last 12 months of dividends from IBKR cash transactions." />
                 </div>
@@ -537,7 +537,7 @@ export function FinancialFreedom({
                 <div className="text-[clamp(1rem,4.5vw,1.5rem)] font-bold tabular-nums text-zinc-900 dark:text-zinc-100">
                   {yieldOnCost != null ? `${(yieldOnCost * 100).toFixed(2)}%` : "—"}
                 </div>
-                <div className="truncate text-xs text-zinc-500">
+                <div className="text-xs text-zinc-500">
                   yield on cost
                   <InfoTip text="Yearly dividends divided by what you paid. Watch this climb as dividends grow." />
                 </div>
@@ -546,7 +546,7 @@ export function FinancialFreedom({
                 <div className="truncate text-[clamp(1rem,4.5vw,1.5rem)] font-bold tabular-nums text-emerald-500">
                   {coverage != null ? `${(coverage * 100).toFixed(1)}%` : "—"}
                 </div>
-                <div className="truncate text-xs text-zinc-500">
+                <div className="text-xs text-zinc-500">
                   of spending covered
                   <InfoTip text="Yearly dividends divided by your yearly spending. At 100%, your portfolio pays your bills." />
                 </div>
