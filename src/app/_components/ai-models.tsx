@@ -106,8 +106,7 @@ export function ModelListState({ providers }: { providers: AiProvider[] }) {
             <Button
               variant="secondary"
               size="sm"
-              label="Try again"
-              aria-label={`Get the ${p.name} model list again`}
+              label="Reload list"
               onClick={p.retry}
             />
           </AstryxScope>

@@ -355,7 +355,7 @@ export function AiChat({
                     width="100%"
                   />
                 </AstryxScope>
-                <p className="mt-1 text-[11px] text-zinc-600">
+                <p className="mt-1 text-xs text-zinc-600 dark:text-zinc-400">
                   {providerMeta.models &&
                     `${providerMeta.models.length} models from ${providerMeta.name} now. `}
                   {!providerMeta.needsKey

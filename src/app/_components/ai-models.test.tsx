@@ -91,7 +91,7 @@ it("a failed list shows the provider's own words, leaves the other list alone, a
   expect(offered()).toEqual([["cloudflare-1"], ["gpt-default"]]);
   expect(box.textContent).not.toContain("sk-user");
   down = false;
-  await act(async () => [...box.querySelectorAll("button")].find((b) => b.textContent === "Try again")!.click());
+  await act(async () => [...box.querySelectorAll("button")].find((b) => b.textContent === "Reload list")!.click());
   await vi.waitFor(() => expect(offered()).toEqual([["cloudflare-1"], ["openai-1"]]));
   expect(box.querySelector('[role="alert"]')).toBeNull();
 });
