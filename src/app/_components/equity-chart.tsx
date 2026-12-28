@@ -19,6 +19,7 @@ import {
   type ChartDay,
   type EquityPoint,
 } from "./equity-chart-data";
+import { ChartTip, type ChartTipHandle } from "./float-popup";
 
 const CHART_HEIGHT = 240;
 
@@ -59,7 +60,7 @@ export function EquityChart({
   formatAxisMoney?: (v: number) => string;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const tipRef = useRef<HTMLDivElement | null>(null);
+  const tipRef = useRef<ChartTipHandle | null>(null);
   const tipDateRef = useRef<HTMLDivElement | null>(null);
   const tipValueRef = useRef<HTMLDivElement | null>(null);
   const apiRef = useRef<{ chart: IChartApi; series: ISeriesApi<"Area"> } | null>(
@@ -138,32 +139,24 @@ export function EquityChart({
 
     chart.subscribeCrosshairMove((param: MouseEventParams<Time>) => {
       const tip = tipRef.current;
-      const host = containerRef.current;
       const api = apiRef.current;
-      if (tip === null || host === null || api === null) return;
+      if (tip === null || api === null) return;
       if (param.point === undefined || param.time === undefined) {
-        tip.style.display = "none";
+        tip.hide();
         return;
       }
       const datum = param.seriesData.get(api.series) as
         | AreaData<Time>
         | undefined;
       if (datum === undefined) {
-        tip.style.display = "none";
+        tip.hide();
         return;
       }
       if (tipDateRef.current !== null)
         tipDateRef.current.textContent = timeToIso(param.time);
       if (tipValueRef.current !== null)
         tipValueRef.current.textContent = formatRef.current(datum.value);
-      tip.style.display = "block";
-      const x = param.point.x;
-      const y = param.point.y;
-      const tipW = tip.offsetWidth;
-      const tipH = tip.offsetHeight;
-      const hostW = host.clientWidth;
-      tip.style.left = `${x + 12 + tipW > hostW ? x - tipW - 12 : x + 12}px`;
-      tip.style.top = `${Math.max(0, y - tipH - 12)}px`;
+      tip.showAt(param.point);
     });
 
     const ro = new ResizeObserver((entries) => {
@@ -205,16 +198,13 @@ export function EquityChart({
 
   return (
     <div ref={containerRef} className="relative h-[240px] w-full">
-      <div
-        ref={tipRef}
-        className="pointer-events-none absolute left-0 top-0 z-10 hidden rounded-lg border border-zinc-700 bg-zinc-900/95 px-2.5 py-1.5 shadow-xl"
-      >
+      <ChartTip ref={tipRef} hostRef={containerRef}>
         <div ref={tipDateRef} className="text-[11px] text-zinc-400" />
         <div
           ref={tipValueRef}
           className="text-sm font-semibold tabular-nums text-zinc-100"
         />
-      </div>
+      </ChartTip>
     </div>
   );
 }

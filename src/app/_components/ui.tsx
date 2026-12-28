@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   applyTableFilters,
   compareSortValues,
@@ -27,6 +27,7 @@ import { Button, IconButton, Selector, TextInput } from "@astryxdesign/core";
 
 import { AstryxScope } from "~/app/_components/astryx-scope";
 import { InfoButton } from "~/app/_components/buttons";
+import { useFloatPopup } from "~/app/_components/float-popup";
 
 /**
  * Small ⓘ that explains a section. Hover/focus shows it on desktop,
@@ -38,30 +39,15 @@ export function InfoTip({ text }: { text: string }) {
   // this guard the click would instantly toggle shut what hover just opened,
   // forcing two taps to open.
   const hoverOpened = useRef(false);
-  // Clamp the tooltip inside the viewport: measure after it opens and shift
-  // it horizontally if it would overflow either edge.
-  const tipRef = useRef<HTMLSpanElement>(null);
-  const [shift, setShift] = useState(0);
-  useLayoutEffect(() => {
-    if (!open) {
-      setShift(0);
-      return;
-    }
-    const el = tipRef.current;
-    if (!el || typeof window === "undefined") return;
-    const r = el.getBoundingClientRect();
-    const margin = 8;
-    let dx = 0;
-    if (r.right > window.innerWidth - margin) {
-      dx = window.innerWidth - margin - r.right;
-    } else if (r.left < margin) {
-      dx = margin - r.left;
-    }
-    if (dx !== 0) setShift(dx);
-  }, [open, text]);
+  const { refs, floatingStyles } = useFloatPopup({
+    placement: "bottom",
+    distance: 6,
+    padding: 8,
+  });
   return (
     <span
-      className="relative inline-block align-middle"
+      ref={refs.setReference}
+      className="inline-block align-middle"
       onClick={(e) => e.stopPropagation()}
     >
       <InfoButton
@@ -85,9 +71,9 @@ export function InfoTip({ text }: { text: string }) {
       />
       {open && (
         <span
-          ref={tipRef}
-          style={{ transform: `translateX(calc(-50% + ${shift}px))` }}
-          className="absolute left-1/2 top-full z-30 mt-1.5 w-60 max-w-[calc(100vw-16px)] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 p-2.5 text-left text-xs font-normal normal-case leading-relaxed tracking-normal text-zinc-700 dark:text-zinc-300 shadow-xl"
+          ref={refs.setFloating}
+          style={floatingStyles}
+          className="z-30 w-60 max-w-[calc(100vw-16px)] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 p-2.5 text-left text-xs font-normal normal-case leading-relaxed tracking-normal text-zinc-700 dark:text-zinc-300 shadow-xl"
         >
           {text}
         </span>

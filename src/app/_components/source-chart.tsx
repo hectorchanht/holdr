@@ -20,6 +20,7 @@ import {
   type SourceLayer,
   type StackedLayer,
 } from "./equity-chart-data";
+import { ChartTip, type ChartTipHandle } from "./float-popup";
 
 const CHART_HEIGHT = 240;
 
@@ -62,7 +63,7 @@ export function SourceStackChart({
 }) {
   const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const tipRef = useRef<HTMLDivElement | null>(null);
+  const tipRef = useRef<ChartTipHandle | null>(null);
   const tipDateRef = useRef<HTMLDivElement | null>(null);
   const tipRowsRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -143,11 +144,10 @@ export function SourceStackChart({
 
     chart.subscribeCrosshairMove((param: MouseEventParams<Time>) => {
       const tip = tipRef.current;
-      const host = containerRef.current;
       const entries = seriesRef.current;
-      if (tip === null || host === null || entries.length === 0) return;
+      if (tip === null || entries.length === 0) return;
       if (param.point === undefined || param.time === undefined) {
-        tip.style.display = "none";
+        tip.hide();
         return;
       }
       const fmt = formatRef.current;
@@ -167,7 +167,7 @@ export function SourceStackChart({
         cumValues.push(datum.value);
       }
       if (!any) {
-        tip.style.display = "none";
+        tip.hide();
         return;
       }
       const rows: Array<{ label: string; value: number; color: string }> = [];
@@ -210,14 +210,7 @@ export function SourceStackChart({
           tipRowsRef.current.append(row);
         }
       }
-      tip.style.display = "block";
-      const x = param.point.x;
-      const y = param.point.y;
-      const tipW = tip.offsetWidth;
-      const tipH = tip.offsetHeight;
-      const hostW = host.clientWidth;
-      tip.style.left = `${x + 12 + tipW > hostW ? x - tipW - 12 : x + 12}px`;
-      tip.style.top = `${Math.max(0, y - tipH - 12)}px`;
+      tip.showAt(param.point);
     });
 
     const ro = new ResizeObserver((entries) => {
@@ -275,13 +268,10 @@ export function SourceStackChart({
   return (
     <div className="w-full">
       <div ref={containerRef} className="relative h-[240px] w-full">
-        <div
-          ref={tipRef}
-          className="pointer-events-none absolute left-0 top-0 z-10 hidden rounded-lg border border-zinc-700 bg-zinc-900/95 px-2.5 py-1.5 shadow-xl"
-        >
+        <ChartTip ref={tipRef} hostRef={containerRef}>
           <div ref={tipDateRef} className="text-[11px] text-zinc-400" />
           <div ref={tipRowsRef} className="mt-0.5 space-y-0.5" />
-        </div>
+        </ChartTip>
       </div>
       {visible.length === 0 && (
         <p className="py-4 text-center text-xs text-zinc-500">
