@@ -107,13 +107,25 @@ export function useAiSettings() {
   return useSyncExternalStore(subscribe, snapshot, () => DEFAULTS);
 }
 
-/** One entry of ai.meta's provider list. */
+export interface AiModel {
+  id: string;
+  name: string;
+}
+
 interface Provider {
   id: string;
   name: string;
   needsKey: boolean;
-  models: { id: string; name: string }[];
+  defaultModel: string;
+  /** What the provider lists now; undefined = not known (yet). */
+  models?: AiModel[];
 }
+
+const unlisted = (id: string): AiModel => ({ id, name: id.split("/").pop() ?? id });
+
+/** The provider's live list. Without one, the model in use, so that the picker is never empty. */
+export const offeredModels = (p: Provider, inUse?: string): AiModel[] =>
+  p.models ?? [unlisted(inUse ?? p.defaultModel)];
 
 export interface AiPick {
   provider: string;
@@ -126,11 +138,19 @@ export interface AiPick {
   modelName: string;
 }
 
-/** What the settings mean today: a provider or model we no longer offer becomes the default one. */
+/**
+ * What the settings mean today. A model the provider no longer lists becomes its
+ * default; without a list the saved pick stands.
+ */
 export function aiPick(settings: AiSettings, providers: Provider[]): AiPick | null {
   const p = providers.find((x) => x.id === settings.provider) ?? providers[0];
-  const m = p?.models.find((x) => x.id === settings.model) ?? p?.models[0];
-  if (!p || !m) return null;
+  if (!p) return null;
+  const saved = p.id === settings.provider ? settings.model : "";
+  const listed = (id: string) => p.models?.find((x) => x.id === id);
+  const m = p.models
+    ? (listed(saved) ?? listed(p.defaultModel) ?? p.models[0])
+    : unlisted(saved || p.defaultModel);
+  if (!m) return null;
   return {
     provider: p.id,
     model: m.id,
@@ -141,15 +161,14 @@ export function aiPick(settings: AiSettings, providers: Provider[]): AiPick | nu
   };
 }
 
-/** Map an AI error to the message the UI shows. */
+/** The vendor refused the key: an error of the AI routes that ends in its HTTP status. */
+export const isKeyRefused = (msg: string) => msg.endsWith("(HTTP 401)");
+
+/** An AI error as the UI shows it: our own codes in words, anything else as the provider said it. */
 export function aiErrorMessage(msg: string): string {
-  if (msg.includes("no-binding") || msg.includes("AI_UNAVAILABLE"))
-    return "AI is unavailable right now. Try again in a bit.";
-  if (msg.includes("needs-key") || msg.includes("NEEDS_API_KEY"))
+  if (msg === "no-binding") return "AI is unavailable right now. Try again in a bit.";
+  if (msg.endsWith("-needs-key"))
     return "This provider needs an API key. Add one and try again.";
-  if (/^(openai|anthropic)-401/.test(msg))
-    return `${msg.startsWith("openai") ? "OpenAI" : "Anthropic"} did not accept this API key. Check it and try again.`;
-  if (/^(openai-|anthropic-|PROVIDER_ERROR)/.test(msg))
-    return `Provider error: ${msg.replace("PROVIDER_ERROR: ", "").slice(0, 160)}`;
-  return "Couldn't get an answer. Try again.";
+  if (msg === "AI_ERROR") return "Something went wrong in Holdr, not at the AI provider. Try again.";
+  return msg;
 }

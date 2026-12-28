@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { createTRPCRouter, publicProcedure } from "~/server/api/trpc";
 import { chat } from "~/server/ai-chat";
+import { aiErrorText } from "~/server/ai-errors";
 import { PROVIDERS } from "~/server/ai-providers";
 import { SKILLS } from "~/server/ai-skills";
 import { TONES, LENGTHS } from "~/server/ai-tones";
@@ -69,14 +70,14 @@ export const chatInputSchema = z.object({
   followUps: z.boolean().default(true),
 });
 export const aiRouter = createTRPCRouter({
-  /** Available providers, models, tones, lengths and skills for settings UI. */
+  /** Available providers (their models: /api/ai/models), tones, lengths and skills for settings UI. */
   meta: publicProcedure.query(() => ({
     providers: PROVIDERS.map((p) => ({
       id: p.id,
       name: p.name,
       description: p.description,
       needsKey: p.needsKey,
-      models: p.models.map((m) => ({ id: m.id, name: m.name })),
+      defaultModel: p.defaultModel,
     })),
     tones: TONES.map((t) => ({
       id: t.id,
@@ -119,14 +120,7 @@ export const aiRouter = createTRPCRouter({
         });
         return { text };
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        // Map internal errors to short codes the UI can explain.
-        if (msg.includes("no-binding"))
-          throw new Error("AI_UNAVAILABLE");
-        if (msg.includes("needs-key")) throw new Error("NEEDS_API_KEY");
-        if (msg.startsWith("openai-") || msg.startsWith("anthropic-"))
-          throw new Error(`PROVIDER_ERROR: ${msg.slice(0, 160)}`);
-        throw new Error("AI_ERROR");
+        throw new Error(aiErrorText(err));
       }
     }),
 });

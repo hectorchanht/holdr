@@ -360,7 +360,8 @@ model SignInCode {
 }
 
 // Fixed-window rate-limit counters for the auth flows, keyed like
-// "send:email:<addr>", "send:ip:<ip>", "code:email:<addr>".
+// "send:email:<addr>", "send:ip:<ip>", "code:email:<addr>". Also the daily
+// Workers AI budget (src/server/ai-budget.ts), key "ai-budget:workers-ai".
 model AuthRateLimit {
     key         String   @id
     count       Int

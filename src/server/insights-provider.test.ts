@@ -46,7 +46,7 @@ afterEach(() => {
 
 describe("the picked provider answers", () => {
   it.each(["openai", "anthropic"] as const)("%s, with the picked model and the user's key", async (provider) => {
-    const model = PROVIDERS.find((p) => p.id === provider)!.models[1].id;
+    const model = `a-new-${provider}-model`;
     fetchMock.mockResolvedValue(ANSWER[provider]());
     expect(await ask({ provider, model, apiKey: KEY })).toContain(`from ${provider}`);
     expect(run).not.toHaveBeenCalled();
@@ -55,12 +55,6 @@ describe("the picked provider answers", () => {
     expect(JSON.stringify(sent().headers)).toContain(KEY);
     // The current models of both vendors answer 400 to a temperature.
     expect(sent().body).not.toHaveProperty("temperature");
-  });
-
-  it("another Workers AI model", async () => {
-    const model = PROVIDERS[0].models[1].id;
-    expect(await ask({ provider: "cloudflare", model })).toContain("from workers ai");
-    expect(run.mock.calls[0]![0]).toBe(model);
   });
 
   it("Workers AI sends a digits-only token as a JSON number: the figures stay in the answer", async () => {
@@ -74,13 +68,8 @@ describe("the picked provider answers", () => {
 
   it("no pick: the default Workers AI model, capped at 700 tokens", async () => {
     expect(await ask({})).toContain("from workers ai");
-    expect(run).toHaveBeenCalledWith(PROVIDERS[0].models[0].id, expect.objectContaining({ max_tokens: 700 }));
+    expect(run).toHaveBeenCalledWith(PROVIDERS[0].defaultModel, expect.objectContaining({ max_tokens: 700 }));
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it("a model off the list never reaches the account that pays for Workers AI", async () => {
-    await ask({ provider: "cloudflare", model: "@cf/some/expensive-model" });
-    expect(run.mock.calls[0]![0]).toBe(PROVIDERS[0].models[0].id);
   });
 
   it("an unknown total P/L is accepted: a position without a recorded cost makes it null", async () => {

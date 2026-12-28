@@ -26,16 +26,20 @@ vi.mock("~/app/_components/ai-settings", async (original) => ({
   useAiSettings: () => h.settings,
   setAiSettings: (update: (s: object) => Record<string, unknown>) => (h.settings = update(h.settings)),
 }));
+vi.mock("~/app/_components/ai-models", async (original) => ({
+  ...(await original<object>()),
+  useAiProviders: () => providers,
+}));
 vi.mock("~/trpc/react", () => ({
   api: {
     portfolio: { transactions: { useQuery: () => ({ data: [] }) } },
-    ai: { meta: { useQuery: () => ({ data: { providers } }) } },
+    ai: { meta: { useQuery: () => ({}) } },
   },
 }));
 
 const providers = [
-  { id: "cloudflare", name: "Cloudflare", needsKey: false, models: [{ id: "cf-1", name: "Llama" }, { id: "cf-2", name: "Scout" }] },
-  { id: "openai", name: "OpenAI", needsKey: true, models: [{ id: "gpt-1", name: "Luna" }] },
+  { id: "cloudflare", name: "Cloudflare", needsKey: false, defaultModel: "cf-1", models: [{ id: "cf-1", name: "Llama" }, { id: "cf-2", name: "Scout" }] },
+  { id: "openai", name: "OpenAI", needsKey: true, defaultModel: "gpt-1", models: [{ id: "gpt-1", name: "Luna" }] },
 ];
 
 import { type AiPick } from "./ai-settings";

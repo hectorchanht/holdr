@@ -14,6 +14,11 @@ import {
   setAiSettings as setSettings,
   useAiSettings,
 } from "~/app/_components/ai-settings";
+import {
+  ModelListState,
+  modelOptions,
+  useAiProviders,
+} from "~/app/_components/ai-models";
 import { useLocale } from "~/app/_components/locale";
 import { InfoTip, TypingDots } from "~/app/_components/ui";
 
@@ -115,8 +120,9 @@ export function AiChat({
     };
   }, [rows, totals, txns, locale]);
 
-  const pick = aiPick(settings, meta?.providers ?? []);
-  const providerMeta = meta?.providers.find((p) => p.id === pick?.provider);
+  const providers = useAiProviders();
+  const pick = aiPick(settings, providers);
+  const providerMeta = providers.find((p) => p.id === pick?.provider);
   const needsKey = pick?.needsKey && !pick.apiKey;
 
   // Streaming state: tokens append to the last assistant message live.
@@ -183,7 +189,7 @@ export function AiChat({
           body: JSON.stringify(body),
           signal: ac.signal,
         });
-        if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
+        if (!res.ok || !res.body) throw new Error(`Holdr did not answer (HTTP ${res.status})`);
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let buf = "";
@@ -200,7 +206,7 @@ export function AiChat({
               const data = t.slice(5).trim();
               if (data === "[DONE]") {
                 if (reqId !== requestIdRef.current) return; // stopped
-                if (!full.trim()) throw new Error("ai-error: empty stream");
+                if (!full.trim()) throw new Error("The answer came back empty");
                 setStreaming(false);
                 return;
               }
@@ -222,7 +228,7 @@ export function AiChat({
         }
         // Stream ended without [DONE].
         if (reqId !== requestIdRef.current) return;
-        if (!full.trim()) throw new Error("ai-error: empty stream");
+        if (!full.trim()) throw new Error("The answer came back empty");
         setStreaming(false);
       } catch (e) {
         if (e instanceof DOMException && e.name === "AbortError") return;
@@ -308,7 +314,7 @@ export function AiChat({
               Provider
             </div>
             <div className="mt-2 flex flex-wrap gap-2">
-              {(meta?.providers ?? []).map((p) => (
+              {providers.map((p) => (
                 <ChoiceButton
                   key={p.id}
                   tone="emerald"
@@ -322,7 +328,7 @@ export function AiChat({
                 </ChoiceButton>
               ))}
             </div>
-            {(providerMeta?.models?.length ?? 0) > 0 && (
+            {providerMeta && (
               <div className="mt-3">
                 <label
                   htmlFor="ai-chat-model"
@@ -335,27 +341,32 @@ export function AiChat({
                     id="ai-chat-model"
                     label="Model"
                     isLabelHidden
-                    options={providerMeta!.models.map((m) => ({
-                      value: m.id,
-                      label: m.name,
-                    }))}
+                    options={modelOptions(providerMeta, pick?.model)}
+                    hasSearch={!!providerMeta.models}
+                    searchPlaceholder="Search models"
+                    emptySearchText="No model matches"
                     value={pick?.model}
                     onChange={(v) =>
                       setSettings((s) => ({
                         ...s,
-                        model:
-                          v === providerMeta!.models[0]!.id ? "" : v,
+                        model: v === providerMeta.defaultModel ? "" : v,
                       }))
                     }
                     width="100%"
                   />
                 </AstryxScope>
                 <p className="mt-1 text-[11px] text-zinc-600">
-                  {providerMeta!.models.length} models available
-                  {!providerMeta!.needsKey
-                    ? " — free via Workers AI"
-                    : " — billed to your API key"}
+                  {providerMeta.models &&
+                    `${providerMeta.models.length} models from ${providerMeta.name} now. `}
+                  {!providerMeta.needsKey
+                    ? "Free for you: the default has no limit, the others share a daily budget."
+                    : pick?.apiKey
+                      ? "Billed to your API key."
+                      : "Add your API key to see every model."}
                 </p>
+                <div className="mt-1">
+                  <ModelListState providers={[providerMeta]} />
+                </div>
               </div>
             )}
           </div>
@@ -562,7 +573,11 @@ export function AiChat({
         <div ref={bottomRef} />
       </div>
 
-      {error && <p className="mt-2 text-sm text-rose-400">{error}</p>}
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-rose-600 [overflow-wrap:anywhere] dark:text-rose-400">
+          {error}
+        </p>
+      )}
 
       <div className="mt-3 flex items-center gap-2 rounded-2xl border border-zinc-300 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-900 py-2 pl-4 pr-2 transition focus-within:border-emerald-600">
         <AstryxScope className="flex flex-1 items-center gap-2">

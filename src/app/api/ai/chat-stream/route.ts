@@ -6,6 +6,7 @@ import {
   normalizeProvider,
 } from "~/server/ai-providers";
 import { normalizeLocale } from "~/server/ai";
+import { aiErrorText } from "~/server/ai-errors";
 import { lockAiStream } from "~/server/ai-script";
 import { chatInputSchema } from "~/server/api/routers/ai";
 
@@ -64,9 +65,8 @@ export async function POST(req: NextRequest) {
         }
         controller.enqueue(encoder.encode("data: [DONE]\n\n"));
       } catch (e) {
-        const msg = e instanceof Error ? e.message : "AI_ERROR";
         controller.enqueue(
-          encoder.encode(`data: ${JSON.stringify({ error: msg })}\n\n`),
+          encoder.encode(`data: ${JSON.stringify({ error: aiErrorText(e) })}\n\n`),
         );
       }
       controller.close();

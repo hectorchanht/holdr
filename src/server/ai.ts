@@ -3,10 +3,10 @@ import { z } from "zod";
 import {
   chatWithProvider,
   chatWithProviderStream,
-  normalizeModel,
   normalizeProvider,
   type ChatMessage,
 } from "~/server/ai-providers";
+import { aiErrorText } from "~/server/ai-errors";
 import { lockAiStream, lockAiText } from "~/server/ai-script";
 
 /**
@@ -155,7 +155,7 @@ function insightsCall(input: InsightsRequest) {
     messages,
     input.apiKey,
     {
-      model: normalizeModel(provider, input.model),
+      model: input.model,
       maxTokens: MAX_TOKENS,
       temperature: TEMPERATURE,
     },
@@ -169,15 +169,9 @@ export async function generateInsights(
     const { text } = await chatWithProvider(...insightsCall(input));
     return { text: await lockAiText(text, normalizeLocale(input.locale)) };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    // Log the short code only: a vendor's error text can quote the user's key.
-    console.error("[ai] insights generation failed:", msg.split(":")[0]);
-    return {
-      unavailable: true,
-      reason: /^(no-binding|ai-error)$|-needs-key$/.test(msg)
-        ? msg
-        : `ai-error: ${msg.slice(0, 160)}`,
-    };
+    const reason = aiErrorText(err);
+    console.error("[ai] insights generation failed:", reason);
+    return { unavailable: true, reason };
   }
 }
 

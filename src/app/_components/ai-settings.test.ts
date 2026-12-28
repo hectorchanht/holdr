@@ -15,9 +15,9 @@ beforeEach(() => {
 
 const model = (id: string) => ({ id, name: id.toUpperCase() });
 const PROVIDERS = [
-  { id: "cloudflare", name: "Cloudflare", description: "", needsKey: false, models: [model("cf-1"), model("cf-2")] },
-  { id: "openai", name: "OpenAI", description: "", needsKey: true, models: [model("gpt-1")] },
-  { id: "anthropic", name: "Anthropic", description: "", needsKey: true, models: [model("claude-1")] },
+  { id: "cloudflare", name: "Cloudflare", description: "", needsKey: false, defaultModel: "cf-1", models: [model("cf-1"), model("cf-2")] },
+  { id: "openai", name: "OpenAI", description: "", needsKey: true, defaultModel: "gpt-1", models: [model("gpt-1")] },
+  { id: "anthropic", name: "Anthropic", description: "", needsKey: true, defaultModel: "claude-1", models: [model("claude-1")] },
 ];
 
 describe("API keys", () => {
@@ -57,5 +57,22 @@ describe("aiPick", () => {
     expect(aiPick({ ...s, provider: "openai", model: "gpt-4o" }, PROVIDERS)?.model).toBe("gpt-1");
     expect(aiPick({ ...s, provider: "gone" }, PROVIDERS)?.provider).toBe("cloudflare");
     expect(aiPick(s, [])).toBeNull();
+  });
+
+  it("without a list the saved pick stands; with one, the default is never a model the provider dropped", async () => {
+    const { aiPick, loadAiSettings } = await import("./ai-settings");
+    const s = { ...loadAiSettings(), model: "@cf/x/saved" };
+    const [cf] = PROVIDERS;
+    expect(aiPick(s, [{ ...cf!, models: undefined }])).toMatchObject({ model: "@cf/x/saved", modelName: "saved" });
+    expect(aiPick(s, [{ ...cf!, models: [model("cf-9")] }])?.model).toBe("cf-9");
+  });
+});
+
+describe("aiErrorMessage", () => {
+  it("shows the provider's words as they are, and our own codes in words", async () => {
+    const { aiErrorMessage } = await import("./ai-settings");
+    expect(aiErrorMessage("OpenAI: Rate limit reached (HTTP 429)")).toBe("OpenAI: Rate limit reached (HTTP 429)");
+    expect(aiErrorMessage("no-binding")).toContain("unavailable");
+    expect(aiErrorMessage("openai-needs-key")).toContain("needs an API key");
   });
 });
