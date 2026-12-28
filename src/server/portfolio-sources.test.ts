@@ -111,8 +111,8 @@ describe("portfolio.insights", () => {
   it("degrades to unavailable without the binding, on an empty reply, and on a failure", async () => {
     expect(await api().insights(input)).toMatchObject({ unavailable: true, reason: "no-binding" });
     h.env = { AI: { run: async () => ({ response: " " }) } };
-    expect(await api().insights(input)).toMatchObject({ unavailable: true, reason: "ai-error" });
+    expect(await api().insights(input)).toMatchObject({ unavailable: true, reason: "Cloudflare: the model ended its answer without any text" });
     h.env = { AI: { run: async () => { throw new Error("quota"); } } };
-    expect(await api().insights(input)).toMatchObject({ unavailable: true, reason: "ai-error: quota" });
+    expect(await api().insights(input)).toMatchObject({ unavailable: true, reason: "Cloudflare: quota" });
   });
 });

@@ -23,6 +23,7 @@ vi.mock("~/server/toppicks/holdr", async () => ({
 }));
 
 import { GET as topPicks } from "~/app/api/top-picks/crypto/route";
+import { AiError } from "./ai-errors";
 import { aiRouter } from "./api/routers/ai";
 import { pushRouter } from "./api/routers/push";
 import { createCallerFactory, createTRPCContext } from "./api/trpc";
@@ -59,12 +60,11 @@ describe("ai.chat", () => {
   });
 
   it.each([
-    ["no-binding", "AI_UNAVAILABLE"],
-    ["openai-needs-key", "NEEDS_API_KEY"],
-    ["anthropic-529: overloaded", "PROVIDER_ERROR: anthropic-529: overloaded"],
-    ["TypeError at /srv/internal.js", "AI_ERROR"],
-  ])("maps %s to the code the UI explains", async (thrown, shown) => {
-    h.chat.mockRejectedValue(new Error(thrown));
+    [new AiError("openai-needs-key"), "openai-needs-key"],
+    [new AiError("Anthropic: overloaded (HTTP 529)"), "Anthropic: overloaded (HTTP 529)"],
+    [new Error("TypeError at /srv/internal.js"), "AI_ERROR"],
+  ])("answers with the provider's words, never with a fault of our own: %s", async (thrown, shown) => {
+    h.chat.mockRejectedValue(thrown);
     const err = (await api.chat(input).catch((e: unknown) => e)) as Error;
     expect(err.message).toBe(shown);
   });

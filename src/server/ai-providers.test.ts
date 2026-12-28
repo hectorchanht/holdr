@@ -74,11 +74,11 @@ describe("BYOK providers", () => {
 
   it("reports the vendor's status, and an empty answer as an error", async () => {
     fetchMock.mockResolvedValueOnce(new Response("bad key", { status: 401 }));
-    await expect(chatWithProvider("openai", MSGS, "k")).rejects.toThrow("openai-401: bad key");
+    await expect(chatWithProvider("openai", MSGS, "sk-user")).rejects.toThrow("OpenAI: bad key (HTTP 401)");
     fetchMock.mockResolvedValueOnce(new Response("overloaded", { status: 529 }));
-    await expect(collect("anthropic")).rejects.toThrow("anthropic-529: overloaded");
+    await expect(collect("anthropic")).rejects.toThrow("Anthropic: overloaded (HTTP 529)");
     fetchMock.mockResolvedValueOnce(Response.json({ choices: [] }));
-    await expect(chatWithProvider("openai", MSGS, "k")).rejects.toThrow("ai-error");
+    await expect(chatWithProvider("openai", MSGS, "sk-user")).rejects.toThrow("OpenAI: the model ended its answer without any text");
   });
 });
 
@@ -106,7 +106,7 @@ describe("streaming", () => {
     h.env = { AI: { run: async () => bytes('data: {"response":"x"}\n\ndata: {"response":"y"}\n\ndata: [DONE]\n\n') } };
     expect(await collect("cloudflare", null)).toEqual(["x", "y"]);
     h.env = { AI: { run: async () => bytes('data: {"response":""}\n\n') } };
-    await expect(collect("cloudflare", null)).rejects.toThrow("empty stream");
+    await expect(collect("cloudflare", null)).rejects.toThrow("without any text");
   });
 });
 
