@@ -73,7 +73,7 @@ export function InfoTip({ text }: { text: string }) {
         <span
           ref={refs.setFloating}
           style={floatingStyles}
-          className="z-30 w-60 max-w-[calc(100vw-16px)] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 p-2.5 text-left text-xs font-normal normal-case leading-relaxed tracking-normal text-zinc-700 dark:text-zinc-300 shadow-xl"
+          className="z-50 w-60 max-w-[calc(100vw-16px)] rounded-lg border border-zinc-300 dark:border-zinc-700 bg-zinc-200 dark:bg-zinc-800 p-2.5 text-left text-xs font-normal normal-case leading-relaxed tracking-normal text-zinc-700 dark:text-zinc-300 shadow-xl"
         >
           {text}
         </span>
