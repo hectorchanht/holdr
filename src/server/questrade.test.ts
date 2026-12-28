@@ -4,6 +4,10 @@ import {
   parseDecimal,
   exchangeRefreshToken,
   getAccounts,
+  getActivities,
+  getBalances,
+  getPositions,
+  resolvePositionCurrencies,
   parseAccountsResponse,
   parsePositionsResponse,
   parseBalancesResponse,
@@ -428,5 +432,55 @@ describe("activities", () => {
 
   it("handles empty activity lists", () => {
     expect(parseActivitiesResponse({ activities: [] })).toEqual([]);
+  });
+});
+
+/* ---------------- fetchers ---------------- */
+
+describe("fetchers", () => {
+  const API = "https://api01.iq.questrade.com/";
+
+  it("ask for one account, with the bearer token and the whole date range", async () => {
+    const fetchMock = mockFetchOnce({ positions: [], perCurrencyBalances: [], activities: [] });
+    await getPositions(API, "TOKEN", "11/1");
+    await getBalances(API, "TOKEN", "111");
+    await getActivities(API, "TOKEN", "111", new Date("2025-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
+    expect(fetchMock.mock.calls.map(([url]) => String(url).slice(API.length))).toEqual([
+      "v1/accounts/11%2F1/positions",
+      "v1/accounts/111/balances",
+      "v1/accounts/111/activities?startTime=2025-01-01T00%3A00%3A00.000Z&endTime=2026-01-01T00%3A00%3A00.000Z",
+    ]);
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(init).toEqual({ headers: { Authorization: "Bearer TOKEN" } });
+    }
+  });
+
+  it("a network failure is a QuestradeError on both hosts", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+    await expect(getAccounts(API, "TOKEN")).rejects.toBeInstanceOf(QuestradeError);
+    await expect(exchangeRefreshToken("T")).rejects.toBeInstanceOf(QuestradeError);
+  });
+});
+
+describe("resolvePositionCurrencies", () => {
+  it("looks each symbol up once; a failed or empty lookup is unknown, never guessed", async () => {
+    const symbols: Record<string, unknown[]> = {
+      "1": [{ currency: "cad" }],
+      "2": [{ currency: "USD", optionExpiryDate: "2026-06-19T00:00:00-04:00" }],
+      "3": [],
+    };
+    const fetchMock = vi.fn(async (url: string) => {
+      const id = url.split("/").pop()!;
+      return id in symbols ? Response.json({ symbols: symbols[id] }) : new Response("{}", { status: 500 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const got = await resolvePositionCurrencies("https://api01/", "TOKEN", [1, 2, 1, 3, 4]);
+    expect(Object.fromEntries(got)).toEqual({
+      1: { currency: "CAD", assetCategory: "STK" },
+      2: { currency: "USD", assetCategory: "OPT" },
+      3: { currency: null, assetCategory: "STK" },
+      4: { currency: null, assetCategory: "STK" },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 });
