@@ -6,6 +6,7 @@ import {
   normalizeProvider,
 } from "~/server/ai-providers";
 import { normalizeLocale } from "~/server/ai";
+import { lockAiStream } from "~/server/ai-script";
 import { chatInputSchema } from "~/server/api/routers/ai";
 
 /**
@@ -53,7 +54,10 @@ export async function POST(req: NextRequest) {
             model: body.model ?? undefined,
           },
         );
-        for await (const chunk of gen) {
+        for await (const chunk of lockAiStream(
+          gen,
+          normalizeLocale(body.locale),
+        )) {
           controller.enqueue(
             encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`),
           );

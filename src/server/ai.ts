@@ -7,6 +7,7 @@ import {
   normalizeProvider,
   type ChatMessage,
 } from "~/server/ai-providers";
+import { lockAiStream, lockAiText } from "~/server/ai-script";
 
 /**
  * Portfolio insights. The user picks the provider and model; the default is
@@ -165,7 +166,8 @@ export async function generateInsights(
   input: InsightsRequest,
 ): Promise<{ text: string } | { unavailable: true; reason: string }> {
   try {
-    return await chatWithProvider(...insightsCall(input));
+    const { text } = await chatWithProvider(...insightsCall(input));
+    return { text: await lockAiText(text, normalizeLocale(input.locale)) };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     // Log the short code only: a vendor's error text can quote the user's key.
@@ -183,5 +185,8 @@ export async function generateInsights(
 export function generateInsightsStream(
   input: InsightsRequest,
 ): AsyncGenerator<string, void, unknown> {
-  return chatWithProviderStream(...insightsCall(input));
+  return lockAiStream(
+    chatWithProviderStream(...insightsCall(input)),
+    normalizeLocale(input.locale),
+  );
 }
