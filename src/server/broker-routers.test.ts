@@ -14,11 +14,6 @@ const net = vi.hoisted(() => ({
   flex: vi.fn(), backfill: vi.fn(),
 }));
 
-// tRPC reads this at import: outside production it adds 100-500 ms per call.
-vi.hoisted(() => vi.stubEnv("NODE_ENV", "production"));
-vi.mock("server-only", () => ({}));
-vi.mock("~/server/auth", () => ({ getServerAuthSession: async () => null }));
-vi.mock("~/server/db", () => ({ getDb: () => null }));
 vi.mock("~/server/market", async () => ({
   ...(await vi.importActual<object>("~/server/currency")),
   getFxRates: async () => ({ hkd: 8 }),
@@ -44,6 +39,7 @@ vi.mock("~/server/ibkr", async () => ({
 }));
 vi.mock("~/server/ibkr-backfill", () => ({ runBackfillWindow: net.backfill }));
 
+import { callAs } from "./router.test-util";
 import { futuRouter } from "./api/routers/futu";
 import { ibkrRouter } from "./api/routers/ibkr";
 import { longbridgeRouter } from "./api/routers/longbridge";
@@ -54,7 +50,6 @@ import { encryptCredentials } from "./crypto";
 import { createD1Db, type AppDb } from "./d1db";
 import { sha256Hex } from "./futu";
 import { FlexError } from "./ibkr";
-import { callAs } from "./router.test-util";
 import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 const router = createTRPCRouter({

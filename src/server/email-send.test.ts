@@ -1,5 +1,6 @@
 /** Failure paths of the two Resend senders: sign-in email and alert email. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import "./auth.test-util";
 
 const h = vi.hoisted(() => ({
   env: {} as Record<string, unknown>,
@@ -9,12 +10,6 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@opennextjs/cloudflare", () => ({ getCloudflareContext: () => ({ env: h.env }) }));
-vi.mock("next-auth/providers/email", () => ({
-  default: (options: object) => ({ id: "email", type: "email", options }),
-}));
-vi.mock("~/env", () => ({ env: {} }));
-vi.mock("~/server/d1-adapter", () => ({ getAdapter: () => undefined }));
-vi.mock("~/server/db", () => ({ getAuthDb: () => ({}) }));
 vi.mock("~/server/signin-code", async (orig) => ({
   ...(await orig<typeof SigninCode>()),
   prismaCodeStore: () => ({ hitRateLimit: async (key: string) => { h.hit(key); return h.allowed; } }),

@@ -6,17 +6,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DatabaseSync } from "node:sqlite";
 
-vi.hoisted(() => vi.stubEnv("NODE_ENV", "production"));
-vi.mock("server-only", () => ({}));
-vi.mock("~/server/auth", () => ({ getServerAuthSession: async () => null }));
-vi.mock("~/server/db", () => ({ getDb: () => null }));
 vi.mock("~/server/market", async () =>
   (await import("./router.test-util")).marketStub(() => ({ price: 150, prevClose: 140 })));
 vi.mock("~/server/price-history", () => ({ getPriceHistory: async () => ({ bars: [] }) }));
 
+import { callAs } from "./router.test-util";
 import { appRouter } from "./api/root";
 import { createD1Db, type AppDb } from "./d1db";
-import { callAs } from "./router.test-util";
 import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 let sqlite: DatabaseSync;

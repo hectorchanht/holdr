@@ -4,11 +4,6 @@ import type { DatabaseSync } from "node:sqlite";
 
 const net = vi.hoisted(() => ({ balances: vi.fn(), price: vi.fn() }));
 
-// tRPC reads this at import: outside production it adds 100-500 ms per call.
-vi.hoisted(() => vi.stubEnv("NODE_ENV", "production"));
-vi.mock("server-only", () => ({}));
-vi.mock("~/server/auth", () => ({ getServerAuthSession: async () => null }));
-vi.mock("~/server/db", () => ({ getDb: () => null }));
 vi.mock("~/server/exchanges", async () => ({
   ...(await vi.importActual<object>("~/server/exchanges")),
   fetchCoinbaseBalances: net.balances,
@@ -20,10 +15,10 @@ vi.mock("~/server/toppicks/holdr", () => ({
   withTopPicksFallback: (primary: unknown) => primary,
 }));
 
+import { callAs } from "./router.test-util";
 import { exchangesRouter } from "./api/routers/exchanges";
 import { createD1Db, type AppDb } from "./d1db";
 import { ExchangeError } from "./exchanges";
-import { callAs } from "./router.test-util";
 import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 let sqlite: DatabaseSync;

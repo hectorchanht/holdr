@@ -8,6 +8,7 @@ vi.mock("@opennextjs/cloudflare", () => ({ getCloudflareContext: () => ({ env: h
 import { POST } from "~/app/api/ai/insights-stream/route";
 import { generateInsights, insightsInputSchema } from "./ai";
 import { PROVIDERS } from "./ai-providers";
+import { firstRequest } from "./fetch.test-util";
 
 const KEY = "sk-SECRET-user-key";
 const fetchMock = vi.fn();
@@ -28,10 +29,7 @@ const ask = async (pick: object) =>
     method: "POST",
     body: JSON.stringify({ ...snapshot, ...pick }),
   }) as NextRequest)).text();
-const sent = () => {
-  const [url, init] = fetchMock.mock.calls[0] as [string, { headers: Record<string, string>; body: string }];
-  return { url, headers: init.headers, body: JSON.parse(init.body) as Record<string, unknown> };
-};
+const sent = () => firstRequest(fetchMock);
 
 beforeEach(() => {
   run.mockReset().mockImplementation(async () => sse({ response: "from workers ai" }).body);

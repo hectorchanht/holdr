@@ -1,4 +1,15 @@
+/**
+ * What every router test shares. Import it BEFORE the router under test: its
+ * mocks (no session lookup, no Prisma) apply to modules loaded after it.
+ */
 import type { AnyRouter } from "@trpc/server";
+import { vi } from "vitest";
+
+// tRPC reads this at import: outside production it adds 100-500 ms per call.
+vi.hoisted(() => vi.stubEnv("NODE_ENV", "production"));
+vi.mock("server-only", () => ({}));
+vi.mock("~/server/auth", () => ({ getServerAuthSession: async () => null }));
+vi.mock("~/server/db", () => ({ getDb: () => null }));
 
 import { createCallerFactory } from "./api/trpc";
 import type { AppDb } from "./d1db";

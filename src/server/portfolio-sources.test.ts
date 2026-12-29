@@ -9,19 +9,14 @@ const h = vi.hoisted(() => ({
   env: {} as Record<string, unknown>,
 }));
 
-// tRPC reads this at import: outside production it adds 100-500 ms per call.
-vi.hoisted(() => vi.stubEnv("NODE_ENV", "production"));
-vi.mock("server-only", () => ({}));
 vi.mock("@opennextjs/cloudflare", () => ({ getCloudflareContext: () => ({ env: h.env }) }));
-vi.mock("~/server/auth", () => ({ getServerAuthSession: async () => null }));
-vi.mock("~/server/db", () => ({ getDb: () => null }));
 vi.mock("~/server/market", async () =>
   (await import("./router.test-util")).marketStub((s) => ({ price: h.prices[s] ?? null })));
 vi.mock("~/server/price-history", () => ({ getPriceHistory: async () => { throw new Error("yahoo down"); } }));
 
+import { callAs } from "./router.test-util";
 import { portfolioRouter } from "./api/routers/portfolio";
 import { createD1Db, type AppDb } from "./d1db";
-import { callAs } from "./router.test-util";
 import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 let db: AppDb;

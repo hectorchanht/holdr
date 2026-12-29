@@ -13,9 +13,6 @@ const h = vi.hoisted(() => ({
   bars: {} as Record<string, unknown[]>,
 }));
 
-vi.mock("server-only", () => ({}));
-vi.mock("~/server/auth", () => ({ getServerAuthSession: async () => null }));
-vi.mock("~/server/db", () => ({ getDb: () => null }));
 vi.mock("~/server/market", async () =>
   (await import("./router.test-util")).marketStub((s) => ({ price: h.prices[s] ?? null }), () => h.fx));
 vi.mock("~/server/yahoo", () => ({
@@ -27,9 +24,9 @@ vi.mock("~/server/yahoo", () => ({
   },
 }));
 
+import { callAs } from "./router.test-util";
 import { portfolioRouter } from "./api/routers/portfolio";
 import { createD1Db, type AppDb } from "./d1db";
-import { callAs } from "./router.test-util";
 import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 let sqlite: DatabaseSync;

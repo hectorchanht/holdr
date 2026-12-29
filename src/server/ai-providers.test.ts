@@ -11,6 +11,7 @@ import { POST as chatRoute } from "~/app/api/ai/chat-stream/route";
 import { POST as insightsRoute } from "~/app/api/ai/insights-stream/route";
 import { buildChatMessages, type ChatInput } from "./ai-chat";
 import { chatWithProvider, chatWithProviderStream, normalizeProvider, type ProviderId } from "./ai-providers";
+import { firstRequest } from "./fetch.test-util";
 
 const fetchMock = vi.fn();
 const MSGS = [
@@ -32,10 +33,7 @@ const collect = async (p: ProviderId, key: string | null = "sk-user") => {
   for await (const t of chatWithProviderStream(p, MSGS, key)) out.push(t);
   return out;
 };
-const sent = () => {
-  const [url, init] = fetchMock.mock.calls[0] as [string, { headers: Record<string, string>; body: string }];
-  return { url, headers: init.headers, body: JSON.parse(init.body) as Record<string, unknown> };
-};
+const sent = () => firstRequest(fetchMock);
 
 beforeEach(() => {
   h.env = {};

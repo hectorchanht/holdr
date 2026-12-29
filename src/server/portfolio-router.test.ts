@@ -7,9 +7,6 @@ import type { DatabaseSync } from "node:sqlite";
 
 const h = vi.hoisted(() => ({ prices: {} as Record<string, [number, number]>, asked: [] as string[] }));
 
-vi.mock("server-only", () => ({}));
-vi.mock("~/server/auth", () => ({ getServerAuthSession: async () => null }));
-vi.mock("~/server/db", () => ({ getDb: () => null }));
 vi.mock("~/server/market", async () =>
   (await import("./router.test-util")).marketStub((symbol) => {
     h.asked.push(symbol);
@@ -17,9 +14,9 @@ vi.mock("~/server/market", async () =>
     return { name: p ? `${symbol} Inc` : null, price: p?.[0] ?? null, prevClose: p?.[1] ?? null };
   }));
 
+import { callAs } from "./router.test-util";
 import { portfolioRouter } from "./api/routers/portfolio";
 import { createD1Db, type AppDb } from "./d1db";
-import { callAs } from "./router.test-util";
 import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 let sqlite: DatabaseSync;

@@ -4,24 +4,19 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-// tRPC reads this at import: outside production it adds 100-500 ms per call.
-vi.hoisted(() => vi.stubEnv("NODE_ENV", "production"));
-vi.mock("server-only", () => ({}));
-vi.mock("~/server/auth", () => ({ getServerAuthSession: async () => null }));
-vi.mock("~/server/db", () => ({ getDb: () => null }));
 vi.mock("~/server/market", async () => ({
   ...(await vi.importActual<object>("~/server/currency")),
   getFxRates: async () => ({ hkd: 8 }),
   resolveSymbolNames: async (s: string[]) => Object.fromEntries(s.map((x) => [x, `${x} Ltd`])),
 }));
 
+import { callAs } from "./router.test-util";
 import { ibkrRouter } from "./api/routers/ibkr";
 import { longbridgeRouter } from "./api/routers/longbridge";
 import { questradeRouter } from "./api/routers/questrade";
 import { webullRouter } from "./api/routers/webull";
 import { createTRPCRouter } from "./api/trpc";
 import { createD1Db, type AppDb } from "./d1db";
-import { callAs } from "./router.test-util";
 import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 const router = createTRPCRouter({
