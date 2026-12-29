@@ -4,7 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 const h = vi.hoisted(() => ({ backfill: vi.fn(), fetch: vi.fn() }));
 
-vi.mock("./.open-next/worker.js", () => ({ default: { fetch: vi.fn() } }));
+vi.mock("./.open-next/worker.js", () => ({ default: { fetch: h.fetch } }));
 vi.mock("./src/server/ibkr-backfill", () => ({ runBackfillWindow: h.backfill }));
 
 import worker from "./custom-worker";
@@ -48,7 +48,8 @@ beforeEach(() => {
   sqlite.exec(`INSERT INTO "User" ("id","email") VALUES ('u1','u1@example.com'),('u2','u2@example.com')`);
   h.backfill.mockReset().mockResolvedValue({ done: false, windowFetched: null, tradesFetched: 0, cashFlowsStored: 0 });
   h.fetch.mockReset().mockResolvedValue(new Response("ok"));
-  vi.stubGlobal("fetch", h.fetch);
+  // A global fetch would leave the Worker; the ping must go to the app in-process.
+  vi.stubGlobal("fetch", () => { throw new Error("no outside request expected"); });
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -76,7 +77,13 @@ describe("scheduled", () => {
     h.backfill.mockRejectedValueOnce(new Error("boom"));
     await tick({ ALERTS_CRON_KEY: "k&1", NEXTAUTH_URL: "https://dev.example" });
     expect(calls()).toHaveLength(2);
-    expect(h.fetch.mock.calls.map(([u]) => String(u))).toEqual(["https://dev.example/api/alerts/check?key=k%261"]);
+    expect(h.fetch.mock.calls.map(([r]) => (r as Request).url)).toEqual(["https://dev.example/api/alerts/check?key=k%261"]);
+  });
+
+  it("logs a refused alert check as an error", async () => {
+    h.fetch.mockResolvedValue(new Response("unauthorized", { status: 401 }));
+    await tick({ ALERTS_CRON_KEY: "k" });
+    expect(console.error).toHaveBeenCalledWith("alerts tick: 401 unauthorized");
   });
 
   it("does not ping alerts without the cron key", async () => {

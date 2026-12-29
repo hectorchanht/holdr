@@ -3,14 +3,16 @@ import { getCloudflareContext } from "@opennextjs/cloudflare";
 import { getDb } from "~/server/db";
 import { getQuotes, inferCurrency } from "~/server/market";
 import { sendEmail } from "~/server/mail";
+import { sendPush } from "~/server/push";
 
 /**
  * Price-alert checker. Called by a scheduled job (not by users):
  *   GET /api/alerts/check?key=<ALERTS_CRON_KEY>
  *
  * For every active alert it fetches a live quote, records the last price,
- * and when the target is hit it emails the owner (Resend) and deactivates
- * the alert. Alerts are one-shot by design.
+ * and when the target is hit it deactivates the alert, then emails the owner
+ * (Resend) and pushes to every browser where the owner turned notifications on.
+ * Alerts are one-shot by design.
  */
 
 function getCronKey(): string | null {
@@ -41,7 +43,7 @@ export async function GET(req: Request) {
     where: { active: true, deletedAt: null },
   });
   if (alerts.length === 0) {
-    return Response.json({ checked: 0, triggered: [] });
+    return Response.json({ checked: 0, triggered: [], pushed: 0, pushFailed: 0 });
   }
 
   const symbols = [...new Set(alerts.map((a) => a.symbol))];
@@ -51,6 +53,8 @@ export async function GET(req: Request) {
   );
 
   const triggered: string[] = [];
+  let pushed = 0;
+  let pushFailed = 0;
   for (const a of alerts) {
     const px = priceOf.get(a.symbol.trim().toUpperCase()) ?? null;
     await db.priceAlert.update({
@@ -91,7 +95,19 @@ export async function GET(req: Request) {
         `${a.symbol} (triggered, email failed: ${e instanceof Error ? e.message : "unknown"})`,
       );
     }
+
+    const subs = await db.pushSubscription.findMany({ where: { userId: a.userId } });
+    for (const sub of subs) {
+      const result = await sendPush(sub, {
+        title: subject,
+        body: `Now ${cs}${px} (your target: ${cs}${a.targetPrice})`,
+        url: "https://holdr.lol/",
+      });
+      if (result === "sent") pushed++;
+      else if (result === "failed") pushFailed++;
+      else await db.pushSubscription.deleteMany({ where: { endpoint: sub.endpoint } });
+    }
   }
 
-  return Response.json({ checked: alerts.length, triggered });
+  return Response.json({ checked: alerts.length, triggered, pushed, pushFailed });
 }

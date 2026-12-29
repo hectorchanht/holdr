@@ -1,26 +1,29 @@
+import { createDecipheriv, createECDH, hkdfSync, randomBytes } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { sendPush } from "./push";
+import { sendPush, vapidKeys } from "./push";
 
-const SUB = { endpoint: "https://push.example.com/send/abc", p256dh: "p", auth: "a" };
-const b64url = (b: ArrayBuffer | Uint8Array) => Buffer.from(b as Uint8Array).toString("base64url");
-
-let publicKey: CryptoKey;
-let vapidPublic: string;
+const MESSAGE = { title: "🔔 AAPL hit $100", body: "Now $150", url: "https://holdr.lol/" };
 const fetchMock = vi.fn();
+let browser: ReturnType<typeof createECDH>;
+let auth: Buffer;
+let vapidPublic: Buffer;
+let sub: { endpoint: string; p256dh: string; auth: string };
 
-beforeEach(async () => {
-  // Throwaway key pair, generated per test.
-  const pair = await crypto.subtle.generateKey(
-    { name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"],
-  );
-  publicKey = pair.publicKey;
-  vapidPublic = b64url(await crypto.subtle.exportKey("raw", pair.publicKey));
-  const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
-  vi.stubEnv("NEXT_PUBLIC_VAPID_PUBLIC_KEY", vapidPublic);
-  vi.stubEnv("VAPID_PRIVATE_KEY", jwk.d);
+beforeEach(() => {
+  // Throwaway keys, made per test: the server's pair and the browser's.
+  const server = createECDH("prime256v1");
+  vapidPublic = server.generateKeys();
+  vi.stubEnv("VAPID_PRIVATE_KEY", server.getPrivateKey().toString("base64url"));
+  browser = createECDH("prime256v1");
+  auth = randomBytes(16);
+  sub = {
+    endpoint: "https://push.example.com/send/abc",
+    p256dh: browser.generateKeys().toString("base64url"),
+    auth: auth.toString("base64url"),
+  };
   vi.stubGlobal("fetch", fetchMock);
   fetchMock.mockReset().mockResolvedValue(new Response(null, { status: 201 }));
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -32,17 +35,34 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const sent = () => fetchMock.mock.calls[0]![1] as { headers: Record<string, string>; body: Uint8Array };
+
 function sentJwt(): string {
-  const init = fetchMock.mock.calls[0]![1] as { headers: Record<string, string> };
-  const m = /^vapid t=([^,]+), k=(.+)$/.exec(init.headers.Authorization!);
-  expect(m?.[2]).toBe(vapidPublic);
+  const m = /^vapid t=([^,]+), k=(.+)$/.exec(sent().headers.authorization!);
+  expect(m?.[2]).toBe(vapidPublic.toString("base64url"));
   return m![1]!;
+}
+
+/** What the browser does with the body (RFC 8188 + RFC 8291). */
+function decrypt(body: Uint8Array): string {
+  const b = Buffer.from(body);
+  const salt = b.subarray(0, 16);
+  const sender = b.subarray(21, 21 + b[20]!);
+  const cipher = b.subarray(21 + b[20]!);
+  const info = Buffer.concat([Buffer.from("WebPush: info\0"), browser.getPublicKey(), sender]);
+  const ikm = Buffer.from(hkdfSync("sha256", browser.computeSecret(sender), auth, info, 32));
+  const key = Buffer.from(hkdfSync("sha256", ikm, salt, "Content-Encoding: aes128gcm\0", 16));
+  const nonce = Buffer.from(hkdfSync("sha256", ikm, salt, "Content-Encoding: nonce\0", 12));
+  const d = createDecipheriv("aes-128-gcm", key, nonce);
+  d.setAuthTag(cipher.subarray(-16));
+  const plain = Buffer.concat([d.update(cipher.subarray(0, -16)), d.final()]);
+  return plain.subarray(0, plain.lastIndexOf(2)).toString();
 }
 
 describe("sendPush", () => {
   it("posts to the endpoint with a VAPID JWT scoped to the push service origin", async () => {
-    expect(await sendPush(SUB, "t", "b")).toBe(true);
-    expect(fetchMock.mock.calls[0]![0]).toBe(SUB.endpoint);
+    expect(await sendPush(sub, MESSAGE)).toBe("sent");
+    expect(fetchMock.mock.calls[0]![0]).toBe(sub.endpoint);
     const [header, payload] = sentJwt()
       .split(".").slice(0, 2)
       .map((p) => JSON.parse(Buffer.from(p, "base64url").toString()) as Record<string, unknown>);
@@ -54,34 +74,44 @@ describe("sendPush", () => {
     expect(ttl).toBeLessThanOrEqual(24 * 3600);
   });
 
-  // KNOWN BUG: WebCrypto ECDSA already returns raw r||s, but createVapidJwt
-  // re-parses it as DER and mangles it. Drop `.fails` once push.ts is fixed.
-  it.fails("signs the JWT so the push service can verify it", async () => {
-    await sendPush(SUB, "t", "b");
+  it("signs the JWT so the push service can verify it", async () => {
+    await sendPush(sub, MESSAGE);
     const [h, p, sig] = sentJwt().split(".");
+    const key = await crypto.subtle.importKey(
+      "raw", new Uint8Array(vapidPublic), { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"],
+    );
     const ok = await crypto.subtle.verify(
-      { name: "ECDSA", hash: "SHA-256" },
-      publicKey,
-      Buffer.from(sig!, "base64url"),
-      new TextEncoder().encode(`${h}.${p}`),
+      { name: "ECDSA", hash: "SHA-256" }, key, Buffer.from(sig!, "base64url"), new TextEncoder().encode(`${h}.${p}`),
     );
     expect(ok).toBe(true);
   });
 
-  it.each([404, 410, 500])("returns false on HTTP %i", async (status) => {
-    fetchMock.mockResolvedValue(new Response(null, { status }));
-    expect(await sendPush(SUB, "t", "b")).toBe(false);
+  it("encrypts the message so that this browser, and only it, can read it", async () => {
+    await sendPush(sub, MESSAGE);
+    expect(sent().headers["content-encoding"]).toBe("aes128gcm");
+    expect(JSON.parse(decrypt(sent().body))).toEqual(MESSAGE);
+    expect(Buffer.from(sent().body).toString()).not.toContain("AAPL");
   });
 
-  it("returns false instead of throwing on a network error or a bad endpoint", async () => {
+  it.each([[404, "gone"], [410, "gone"], [400, "failed"], [403, "failed"], [429, "failed"], [503, "failed"]])(
+    "HTTP %i means %s",
+    async (status, result) => {
+      fetchMock.mockResolvedValue(new Response(null, { status }));
+      expect(await sendPush(sub, MESSAGE)).toBe(result);
+    },
+  );
+
+  it("reports a failure instead of throwing on a network error or a bad subscription", async () => {
     fetchMock.mockRejectedValue(new Error("down"));
-    expect(await sendPush(SUB, "t", "b")).toBe(false);
-    expect(await sendPush({ ...SUB, endpoint: "not a url" }, "t", "b")).toBe(false);
+    expect(await sendPush(sub, MESSAGE)).toBe("failed");
+    expect(await sendPush({ ...sub, endpoint: "not a url" }, MESSAGE)).toBe("failed");
+    expect(await sendPush({ ...sub, p256dh: "p" }, MESSAGE)).toBe("failed");
   });
 
-  it("sends nothing when VAPID keys are missing", async () => {
+  it("sends nothing when the VAPID key is missing", async () => {
     vi.stubEnv("VAPID_PRIVATE_KEY", "");
-    expect(await sendPush(SUB, "t", "b")).toBe(false);
+    expect(vapidKeys()).toBeNull();
+    expect(await sendPush(sub, MESSAGE)).toBe("failed");
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

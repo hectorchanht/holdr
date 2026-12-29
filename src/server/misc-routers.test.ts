@@ -1,4 +1,5 @@
 /** AI chat, web-push and top-picks endpoints, and the tRPC request context. */
+import { createECDH } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
@@ -126,6 +127,17 @@ describe("push subscriptions", () => {
     expect(await as("u2").status({ endpoint: sub.endpoint })).toEqual({ subscribed: false });
   });
 
+  it("serves the public half of the Worker's key, in the form browsers subscribe with", async () => {
+    const { as } = setup();
+    const pair = createECDH("prime256v1");
+    const publicKey = pair.generateKeys();
+    vi.stubEnv("VAPID_PRIVATE_KEY", pair.getPrivateKey().toString("base64url"));
+    expect(await as().vapidKey()).toEqual({ publicKey: publicKey.toString("base64url") });
+    vi.stubEnv("VAPID_PRIVATE_KEY", "");
+    await expect(as().vapidKey()).rejects.toThrow("VAPID not configured");
+    vi.unstubAllEnvs();
+  });
+
   it("a shared browser belongs to whoever turned notifications on last", async () => {
     const { as, rows, api } = setup();
     await api.subscribe(sub);
@@ -135,14 +147,6 @@ describe("push subscriptions", () => {
 
   it("rejects an endpoint that is not a URL", async () => {
     await expect(setup().api.subscribe({ ...sub, endpoint: "nope" })).rejects.toThrow();
-  });
-
-  it("vapidKey returns the public key, or an error when unset", async () => {
-    const { api } = setup();
-    vi.stubEnv("NEXT_PUBLIC_VAPID_PUBLIC_KEY", "pub");
-    expect(await api.vapidKey()).toEqual({ publicKey: "pub" });
-    vi.stubEnv("NEXT_PUBLIC_VAPID_PUBLIC_KEY", "");
-    await expect(api.vapidKey()).rejects.toThrow("VAPID not configured");
   });
 });
 

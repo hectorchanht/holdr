@@ -23,21 +23,25 @@ describe("Worker config", () => {
   });
 
   it("the cron pings an alert route that exists", () => {
-    const route = /\$\{base\}(\/api\/[\w/-]+)/.exec(worker)?.[1];
+    const routes = [...worker.matchAll(/\$\{base\}(\/api\/[\w/-]+)/g)].map((m) => m[1]);
+    expect(routes).toHaveLength(1);
+    const route = routes[0]!;
     expect(route).toBe("/api/alerts/check");
     expect(existsSync(path.resolve(__dirname, `src/app${route}/route.ts`))).toBe(true);
   });
 
-  // KNOWN BUG: nothing calls /api/alerts/push-check, so a browser that turned
-  // notifications on never gets a price-alert push.
-  it.fails("the cron also runs the push-notification check", () => {
-    expect(worker).toContain("/api/alerts/push-check");
+  // A hit alert is switched off at once, so a second check route would find nothing.
+  it("the one alert route sends both mail and push", () => {
+    const route = read("src/app/api/alerts/check/route.ts");
+    expect(route).toContain("sendEmail(");
+    expect(route).toContain("sendPush(");
+    expect(existsSync(path.resolve(__dirname, "src/app/api/alerts/push-check"))).toBe(false);
   });
 
-  // KNOWN BUG: the committed VAPID key is still the placeholder, and a deploy
-  // writes this file's vars over the dashboard's.
-  it.fails("ships a real VAPID public key", () => {
-    expect(wrangler).not.toContain("REPLACE_WITH_VAPID_PUBLIC_KEY");
+  // The public key is derived from the VAPID_PRIVATE_KEY secret. A copy here
+  // could differ from it, and a deploy writes this file's vars over the dashboard's.
+  it("commits no VAPID key and no placeholder", () => {
+    expect(wrangler).not.toMatch(/VAPID|REPLACE_WITH/);
   });
 });
 

@@ -24,6 +24,8 @@ declare global {
     CREDENTIALS_KEY?: string;
     /** Shared key authorizing the scheduled /api/alerts/check calls (dashboard Secrets). */
     ALERTS_CRON_KEY?: string;
+    /** P-256 private key (base64url) that signs web pushes; the public key is derived from it (dashboard Secrets). */
+    VAPID_PRIVATE_KEY?: string;
   }
 }
 

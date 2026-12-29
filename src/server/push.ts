@@ -1,120 +1,64 @@
 import "server-only";
 
+import { createECDH } from "node:crypto";
+import { buildPushPayload } from "@block65/webcrypto-web-push";
+
 /**
- * Minimal Web Push sender for Cloudflare Workers.
- * Uses VAPID authentication (JWT signed with the private key).
+ * Web Push sender (RFC 8291 encryption + RFC 8292 VAPID, both from the library).
+ * One Worker secret, VAPID_PRIVATE_KEY, is the only key setting: the public half
+ * is derived from it, so the two can never drift apart. Replacing that secret
+ * cuts off every browser that has already subscribed.
  */
 
-function base64UrlEncode(buf: ArrayBuffer | Uint8Array): string {
-  const bytes = buf instanceof Uint8Array ? buf : new Uint8Array(buf);
-  let s = "";
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const SUBJECT = "mailto:hello@holdr.lol";
+/** A push service that hangs must not hold up the other alerts in the tick. */
+const SEND_TIMEOUT_MS = 10_000;
+
+export function vapidKeys(): { publicKey: string; privateKey: string } | null {
+  const privateKey = process.env.VAPID_PRIVATE_KEY?.trim();
+  if (!privateKey) return null;
+  const ecdh = createECDH("prime256v1");
+  ecdh.setPrivateKey(Buffer.from(privateKey, "base64url"));
+  return { privateKey, publicKey: ecdh.getPublicKey().toString("base64url") };
 }
 
-function base64UrlDecode(s: string): Uint8Array {
-  const b64 = s.replace(/-/g, "+").replace(/_/g, "/");
-  const pad = "=".repeat((4 - (b64.length % 4)) % 4);
-  const raw = atob(b64 + pad);
-  return Uint8Array.from([...raw].map((c) => c.charCodeAt(0)));
-}
-
-async function createVapidJwt(
-  audience: string,
-  publicKey: string,
-  privateKey: string,
-): Promise<string> {
-  const header = { alg: "ES256", typ: "JWT" };
-  const now = Math.floor(Date.now() / 1000);
-  const payload = {
-    aud: audience,
-    exp: now + 12 * 60 * 60,
-    sub: "mailto:hello@holdr.lol",
-  };
-  const enc = new TextEncoder();
-  const headerB64 = base64UrlEncode(enc.encode(JSON.stringify(header)));
-  const payloadB64 = base64UrlEncode(enc.encode(JSON.stringify(payload)));
-  const data = enc.encode(`${headerB64}.${payloadB64}`);
-
-  // Import private key (raw 32 bytes) for ECDSA
-  const privBytes = base64UrlDecode(privateKey);
-  const pubBytes = base64UrlDecode(publicKey);
-  // Construct JWK from raw keys (P-256)
-  const jwk = {
-    kty: "EC",
-    crv: "P-256",
-    x: base64UrlEncode(pubBytes.slice(1, 33)),
-    y: base64UrlEncode(pubBytes.slice(33, 65)),
-    d: base64UrlEncode(privBytes),
-  };
-  const key = await crypto.subtle.importKey(
-    "jwk",
-    jwk,
-    { name: "ECDSA", namedCurve: "P-256" },
-    false,
-    ["sign"],
-  );
-  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, data);
-  // Convert DER to raw R||S (WebCrypto gives DER for ECDSA)
-  const der = new Uint8Array(sig);
-  // Simple DER parse (assumes 70-72 byte signature)
-  let offset = 4;
-  const rLen = der[offset - 1]!;
-  const r = der.slice(offset, offset + rLen);
-  offset += rLen + 2;
-  const sLen = der[offset - 1]!;
-  const s = der.slice(offset, offset + sLen);
-  const raw = new Uint8Array(64);
-  raw.set(r.slice(-32), 32 - Math.min(32, r.length));
-  raw.set(s.slice(-32), 64 - Math.min(32, s.length));
-  const sigB64 = base64UrlEncode(raw);
-  return `${headerB64}.${payloadB64}.${sigB64}`;
-}
-
-export interface PushSubscription {
+export interface PushTarget {
   endpoint: string;
   p256dh: string;
   auth: string;
 }
 
-/**
- * Send a push notification. Note: this sends unencrypted (no payload encryption)
- * — the service worker shows a generic message. For full payload encryption,
- * we'd need AES-GCM with the p256dh key.
- */
-export async function sendPush(
-  sub: PushSubscription,
-  title: string,
-  body: string,
-  url = "/",
-): Promise<boolean> {
-  try {
-    const vapidPublic = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-    const vapidPrivate = process.env.VAPID_PRIVATE_KEY;
-    if (!vapidPublic || !vapidPrivate) {
-      console.error("VAPID keys not configured");
-      return false;
-    }
-    const endpoint = new URL(sub.endpoint);
-    const audience = `${endpoint.protocol}//${endpoint.host}`;
-    const jwt = await createVapidJwt(audience, vapidPublic, vapidPrivate);
+/** What the service worker (public/sw.js) shows. */
+export interface PushMessage {
+  title: string;
+  body: string;
+  url: string;
+}
 
-    // For simplicity, send without payload (service worker shows default).
-    // Full implementation would encrypt with p256dh/auth via AES-GCM.
-    const res = await fetch(sub.endpoint, {
-      method: "POST",
-      headers: {
-        Authorization: `vapid t=${jwt}, k=${vapidPublic}`,
-        TTL: "86400",
-      },
-    });
-    if (res.status === 410 || res.status === 404) {
-      // Subscription expired — caller should delete it.
-      return false;
+/** "gone": the browser unsubscribed, so delete the row. "failed": keep it, the next alert may get through. */
+export type PushResult = "sent" | "gone" | "failed";
+
+export async function sendPush(sub: PushTarget, message: PushMessage): Promise<PushResult> {
+  try {
+    const keys = vapidKeys();
+    if (!keys) {
+      console.error("push: VAPID_PRIVATE_KEY not configured");
+      return "failed";
     }
-    return res.ok;
+    const request = await buildPushPayload(
+      { data: { ...message }, options: { ttl: 24 * 60 * 60, urgency: "high" } },
+      { endpoint: sub.endpoint, expirationTime: null, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+      { subject: SUBJECT, ...keys },
+    );
+    const res = await fetch(sub.endpoint, { ...request, signal: AbortSignal.timeout(SEND_TIMEOUT_MS) });
+    if (res.ok) return "sent";
+    // RFC 8030 §7.3: only these two mean the subscription no longer exists.
+    if (res.status === 404 || res.status === 410) return "gone";
+    // The endpoint is a capability URL: log its host only.
+    console.error(`push: ${new URL(sub.endpoint).host} answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+    return "failed";
   } catch (e) {
-    console.error("Push send failed:", e);
-    return false;
+    console.error("push: send failed:", e);
+    return "failed";
   }
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { createTRPCRouter, protectedProcedure, publicProcedure } from "~/server/api/trpc";
+import { vapidKeys } from "~/server/push";
 
 /**
  * Web Push subscriptions. Each browser's push endpoint belongs to the signed-in
@@ -45,9 +46,8 @@ export const pushRouter = createTRPCRouter({
 
   /** VAPID public key for the client to subscribe. */
   vapidKey: publicProcedure.query(() => {
-    // Public key is safe to expose — it's used by the client to encrypt.
-    const key = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-    if (!key) throw new Error("VAPID not configured");
-    return { publicKey: key };
+    const keys = vapidKeys();
+    if (!keys) throw new Error("VAPID not configured");
+    return { publicKey: keys.publicKey };
   }),
 });
