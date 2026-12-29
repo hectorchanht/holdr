@@ -21,6 +21,7 @@ import {
   importIbkrTrades as mergeIbkrTrades,
   type ImportStats,
 } from "~/server/ibkr-import";
+import { accountPrefix, ownRows } from "~/server/broker-rows";
 import { decryptCredentials, encryptCredentials } from "~/server/crypto";
 import { resolveSymbolNames } from "~/server/market";
 
@@ -77,9 +78,12 @@ const syncInput = z
 export const ibkrRouter = createTRPCRouter({
   status: publicProcedure.query(async ({ ctx }) => {
     const cfg = getFlexConfig();
-    const rows = (
-      await ctx.db.brokerPosition.findMany({ orderBy: [{ symbol: "asc" }] })
-    ).filter((r) => r.broker === "ibkr");
+    const userId = ctx.session?.user?.id;
+    const rows = ownRows(
+      await ctx.db.brokerPosition.findMany({ orderBy: [{ symbol: "asc" }] }),
+      "ibkr",
+      userId,
+    );
     const lastSyncedAt = rows.reduce<Date | null>(
       (max, r) => (max == null || r.syncedAt > max ? r.syncedAt : max),
       null,
@@ -90,7 +94,7 @@ export const ibkrRouter = createTRPCRouter({
       lastSyncedAt,
       positions: rows.map((r) => ({
         id: r.id,
-        accountId: r.accountId,
+        accountId: userId ? r.accountId.slice(accountPrefix("ibkr", userId).length) : "",
         symbol: r.symbol,
         description: r.description,
         assetCategory: r.assetCategory,
@@ -107,8 +111,10 @@ export const ibkrRouter = createTRPCRouter({
     //    are never persisted.
     // 2. Saved credentials: a logged-in user with stored (encrypted) creds
     //    can sync without re-pasting — still transient (persisted:false).
-    // 3. Server mode: the env-configured account, snapshotted to D1
-    //    (being phased out; dashboard no longer exposes it).
+    // 3. Server mode: the env-configured account, snapshotted to D1 for the
+    //    signed-in user (being phased out; dashboard no longer exposes it).
+    //    Never for a visitor: it is the server owner's account.
+    const userId = ctx.session?.user?.id;
     let token: string | undefined;
     let queryId: string | undefined;
     let transient = false;
@@ -118,7 +124,6 @@ export const ibkrRouter = createTRPCRouter({
       queryId = input.queryId;
       transient = true;
     } else {
-      const userId = ctx.session?.user?.id;
       if (userId) {
         const row = await ctx.db.brokerCredential.findUnique({
           where: { userId },
@@ -146,7 +151,7 @@ export const ibkrRouter = createTRPCRouter({
     }
 
     const cfg =
-      token && queryId ? { token, queryId } : getFlexConfig();
+      token && queryId ? { token, queryId } : userId ? getFlexConfig() : null;
     if (!cfg) {
       throw new TRPCError({ code: "PRECONDITION_FAILED", message: SETUP_HINT });
     }
@@ -162,10 +167,11 @@ export const ibkrRouter = createTRPCRouter({
     }
 
     let tradeImport: ImportStats | null = null;
-    if (!transient) {
+    if (!transient && userId) {
+      const prefix = accountPrefix("ibkr", userId);
       // The broker tables are shared by IBKR, Questrade, Futu, Webull and
       // Longbridge; each row names its broker. The env-mode snapshot replaces
-      // only the IBKR rows, so it can run next to any other broker's data.
+      // only this user's IBKR rows, so it can run next to any other broker's data.
       const bp = ctx.db.brokerPosition;
       const bt = ctx.db.brokerTrade;
       const bc = ctx.db.brokerCashFlow;
@@ -177,14 +183,14 @@ export const ibkrRouter = createTRPCRouter({
       }
       // Sequential statements: D1 has no interactive transactions, and these
       // lists are small.
-      await bp.deleteForBroker("ibkr");
-      await bt.deleteForBroker("ibkr");
-      await bc.deleteForBroker("ibkr");
+      await bp.deleteForBroker("ibkr", prefix);
+      await bt.deleteForBroker("ibkr", prefix);
+      await bc.deleteForBroker("ibkr", prefix);
       if (result.positions.length > 0) {
         await ctx.db.brokerPosition.createMany({
           data: result.positions.map((p) => ({
             broker: "ibkr",
-            accountId: p.accountId,
+            accountId: prefix + p.accountId,
             symbol: p.symbol,
             description: p.description,
             assetCategory: p.assetCategory,
@@ -199,7 +205,7 @@ export const ibkrRouter = createTRPCRouter({
         await ctx.db.brokerTrade.createMany({
           data: result.trades.map((t) => ({
             broker: "ibkr",
-            accountId: t.accountId,
+            accountId: prefix + t.accountId,
             symbol: t.symbol,
             description: t.description,
             assetCategory: t.assetCategory,
@@ -219,7 +225,7 @@ export const ibkrRouter = createTRPCRouter({
         await ctx.db.brokerCashFlow.createMany({
           data: result.cashFlows.map((c) => ({
             broker: "ibkr",
-            accountId: c.accountId,
+            accountId: prefix + c.accountId,
             symbol: c.symbol,
             description: c.description,
             currency: c.currency,
@@ -235,6 +241,7 @@ export const ibkrRouter = createTRPCRouter({
       // the merge (split adjustment + reconciliation).
       tradeImport = await mergeIbkrTrades(
         ctx.db,
+        userId,
         result.trades,
         result.positions,
       );
@@ -246,13 +253,12 @@ export const ibkrRouter = createTRPCRouter({
     // Only for logged-in users (the cursor is keyed by user id); the
     // legacy env-mode path and anonymous transient syncs skip it.
     let backfill: BackfillProgress | null = null;
-    const backfillUserId = ctx.session?.user?.id;
-    if (backfillUserId) {
+    if (userId) {
       try {
         backfill = await runBackfillWindow(
           ctx.db,
           {
-            userId: backfillUserId,
+            userId,
             token: cfg.token,
             queryId: cfg.queryId,
             positions: result.positions.map((p) => ({
@@ -296,9 +302,9 @@ export const ibkrRouter = createTRPCRouter({
     }));
     // Fold in backfilled older-window cash flows so dividend/income
     // analytics cover the full history, not just the latest 365 days.
-    if (backfillUserId) {
+    if (userId) {
       const history = await ctx.db.brokerCashFlowHistory.findMany({
-        where: { userId: backfillUserId },
+        where: { userId },
         orderBy: [{ dateTime: "desc" }],
       });
       for (const c of history) {
@@ -413,18 +419,23 @@ export const ibkrRouter = createTRPCRouter({
   }),
 
   /**
-   * Analytics over the server-side IBKR snapshot (env-configured account).
+   * Analytics over the caller's stored IBKR snapshot (env-configured account).
    * Per-user browser mode gets analytics inline from `sync` instead.
    */
   analytics: publicProcedure.query(async ({ ctx }) => {
-    // Only IBKR rows: the broker tables also hold Questrade/Futu/Webull/
+    // Only the caller's IBKR rows: the broker tables also hold Questrade/Futu/Webull/
     // Longbridge data, which must never be folded into IBKR analytics.
-    const trades = (
-      await ctx.db.brokerTrade.findMany({ orderBy: [{ tradeDate: "desc" }] })
-    ).filter((r) => r.broker === "ibkr");
-    const cashFlows = (
-      await ctx.db.brokerCashFlow.findMany({ orderBy: [{ dateTime: "desc" }] })
-    ).filter((r) => r.broker === "ibkr");
+    const userId = ctx.session?.user?.id;
+    const trades = ownRows(
+      await ctx.db.brokerTrade.findMany({ orderBy: [{ tradeDate: "desc" }] }),
+      "ibkr",
+      userId,
+    );
+    const cashFlows = ownRows(
+      await ctx.db.brokerCashFlow.findMany({ orderBy: [{ dateTime: "desc" }] }),
+      "ibkr",
+      userId,
+    );
     return analyticsWithNames(trades, cashFlows);
   }),
 });

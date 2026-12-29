@@ -8,7 +8,8 @@ sells, watch your holdings with live market prices, day P/L, total P/L, and
 allocation, all in a dark, mobile-friendly dashboard.
 
 Built on the [T3 stack](https://create.t3.gg/): Next.js + tRPC + Prisma +
-Tailwind. No API keys, no paid services, no required sign-in.
+Tailwind. No API keys, no paid services. Sign in to keep a trade log; look
+around without.
 
 ## Features
 
@@ -61,12 +62,14 @@ Open http://localhost:3000 — log your first buy and the dashboard comes alive.
 | --- | --- | --- |
 | `DATABASE_URL` | yes | `file:./db.sqlite` for local dev; any Prisma-supported URL for hosted |
 | `NEXTAUTH_SECRET` | prod only | `openssl rand -base64 32` |
-| `NEXTAUTH_URL` | no | only needed if you enable sign-in |
-| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | no | sign-in provider; portfolio works without it |
+| `NEXTAUTH_URL` | no | the site's own URL, used in sign-in links |
+| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | no | a second sign-in provider, beside the email link |
 
-Sign-in is **optional**: the portfolio is a single-user app and doesn't
-require login. NextAuth stays wired so you can add providers later for a
-hosted multi-user setup.
+The trade log (transactions, holdings, daily snapshots, backups) belongs to
+the **signed-in user**: every row carries a user id, and nobody else can read
+or change it. A visitor gets an empty dashboard and can still connect a broker
+for the current browser only. The rule is held by
+`src/server/ledger-owner.test.ts`.
 
 ## Scripts
 
@@ -95,7 +98,7 @@ src/
       portfolio.ts     # tRPC: summary, quote, transactions, record/delete
     market.ts          # server-side quote fetcher (Yahoo + Stooq, cached)
     db.ts              # Prisma client
-    auth.ts            # NextAuth (optional, no forced login)
+    auth.ts            # NextAuth (the trade log needs a signed-in user)
   trpc/                # tRPC client/server helpers
 ```
 
@@ -136,8 +139,8 @@ account configured, the card shows a connect form: paste your Flex token +
 query ID once and it's remembered in your browser (localStorage). The app
 auto-syncs on page load when the cached data is stale ("self update"). Your
 token is sent to IBKR only when syncing and is never stored on the server.
-If the server *does* have an account configured (env vars below), everyone
-sees that shared snapshot instead.
+If the server *does* have an account configured (env vars below), a signed-in
+user can sync it into their own account; a visitor cannot.
 
 One-time setup in Client Portal (per user):
 

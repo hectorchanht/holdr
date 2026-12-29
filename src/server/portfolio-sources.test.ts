@@ -46,7 +46,7 @@ const ibkrTrade = (symbol: string, quantity: number, tradePrice: number, days: n
 const ibkrPosition = (symbol: string, quantity: number, costBasisPrice: number) => ({ symbol, quantity, costBasisPrice });
 
 beforeEach(() => {
-  db = createD1Db(d1Shim(freshSqlite()));
+  db = createD1Db(d1Shim(freshSqlite("u1")));
   h.prices = {};
   h.env = {};
   vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -57,10 +57,10 @@ describe("importIbkrTrades", () => {
   it("needs a login, then merges once into the IBKR sub-ledger", async () => {
     const input = { trades: [ibkrTrade("ACME", 10, 100, 5)], positions: [ibkrPosition("ACME", 10, 100)] };
     await expect(api().importIbkrTrades(input)).rejects.toThrow("UNAUTHORIZED");
-    expect(await db.transaction.findMany({ orderBy: [{ id: "asc" }] })).toEqual([]);
+    expect(await db.transaction.findMany({ where: { userId: "u1" }, orderBy: [{ id: "asc" }] })).toEqual([]);
     expect(await api("u1").importIbkrTrades(input)).toMatchObject({ imported: 1 });
     expect(await api("u1").importIbkrTrades(input)).toMatchObject({ imported: 0, alreadyImported: 1 });
-    expect(await db.holding.findMany({ orderBy: { symbol: "asc" } })).toMatchObject([
+    expect(await db.holding.findMany({ where: { userId: "u1" }, orderBy: { symbol: "asc" } })).toMatchObject([
       { source: "ibkr", symbol: "ACME", quantity: 10, avgCost: 100 },
     ]);
   });
@@ -69,24 +69,24 @@ describe("importIbkrTrades", () => {
 describe("xirr by source", () => {
   it("measures a platform's trades against that platform's value only", async () => {
     h.prices = { AAPL: 110, ACME: 300 };
-    await api().recordTransaction({ symbol: "AAPL", type: "BUY", quantity: 10, price: 100, executedAt: ago(365) });
+    await api("u1").recordTransaction({ symbol: "AAPL", type: "BUY", quantity: 10, price: 100, executedAt: ago(365) });
     await api("u1").importIbkrTrades({
       trades: [ibkrTrade("ACME", 10, 100, 365)], positions: [ibkrPosition("ACME", 10, 100)],
     });
-    const manual = await api().xirr({ onlySources: [" Manual "] });
+    const manual = await api("u1").xirr({ onlySources: [" Manual "] });
     expect(manual.contributions).toBe(1000);
     expect(manual.xirr).toBeCloseTo(0.1, 2);
-    const ibkr = await api().xirr({ onlySources: ["ibkr"] });
+    const ibkr = await api("u1").xirr({ onlySources: ["ibkr"] });
     expect(ibkr.contributions).toBe(1000);
     expect(ibkr.xirr).toBeCloseTo(2, 1);
-    expect((await api().xirr({})).contributions).toBe(2000);
+    expect((await api("u1").xirr({})).contributions).toBe(2000);
   });
 
   it("nets fees out of sells and into buys", async () => {
     h.prices = { AAPL: 100 };
-    await api().recordTransaction({ symbol: "AAPL", type: "BUY", quantity: 10, price: 100, fees: 5, executedAt: ago(60) });
-    await api().recordTransaction({ symbol: "AAPL", type: "SELL", quantity: 4, price: 120, fees: 5, executedAt: ago(40) });
-    expect(await api().xirr({})).toMatchObject({ contributions: 1005, withdrawals: 475, currentValue: 600 });
+    await api("u1").recordTransaction({ symbol: "AAPL", type: "BUY", quantity: 10, price: 100, fees: 5, executedAt: ago(60) });
+    await api("u1").recordTransaction({ symbol: "AAPL", type: "SELL", quantity: 4, price: 120, fees: 5, executedAt: ago(40) });
+    expect(await api("u1").xirr({})).toMatchObject({ contributions: 1005, withdrawals: 475, currentValue: 600 });
   });
 });
 

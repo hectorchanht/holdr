@@ -32,7 +32,7 @@ function fmtMoney(v: number): string {
 }
 
 /**
- * WSB flair per position, judged from the immutable transaction log.
+ * WSB flair per position, judged from the user's transaction log.
  *
  * 💎🙌 DIAMOND HANDS — never sold (and held a while, or bought the dip),
  *   or banked profits but still holding long-term.
@@ -41,6 +41,7 @@ function fmtMoney(v: number): string {
  */
 export async function computeFlair(
   db: AppDb,
+  userId: string,
   symbols: string[],
 ): Promise<Record<string, PositionFlair>> {
   const out: Record<string, PositionFlair> = {};
@@ -51,7 +52,7 @@ export async function computeFlair(
     await Promise.all(
       uniq.map((symbol) =>
         db.transaction.findMany({
-          where: { symbol },
+          where: { userId, symbol },
           orderBy: [{ executedAt: "asc" }, { id: "asc" }],
         }),
       ),

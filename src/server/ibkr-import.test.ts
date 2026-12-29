@@ -69,7 +69,7 @@ const txn = (
 describe("recomputeHolding average-cost basis", () => {
   it("folds buy price and fees into avgCost", async () => {
     const { db, state } = mockDb([txn("AAPL", "BUY", 10, 100, 10)]);
-    await recomputeHolding(db, "manual", "AAPL");
+    await recomputeHolding(db, "u1", "manual", "AAPL");
     expect(state.deleted).toHaveLength(0);
     // (10 × 100 + 10) / 10 = 101
     expect(state.upserted!.create.quantity).toBe(10);
@@ -81,7 +81,7 @@ describe("recomputeHolding average-cost basis", () => {
       txn("AAPL", "BUY", 10, 100, 10),
       txn("AAPL", "SELL", 4, 150, 0),
     ]);
-    await recomputeHolding(db, "manual", "AAPL");
+    await recomputeHolding(db, "u1", "manual", "AAPL");
     // costBasis 1010 − 1010 × 0.4 = 606; avgCost stays 101
     expect(state.upserted!.create.quantity).toBe(6);
     expect(state.upserted!.create.avgCost).toBeCloseTo(101, 10);
@@ -96,14 +96,14 @@ describe("recomputeHolding average-cost basis", () => {
       txn("AAPL", "BUY", 5, 10),
       txn("AAPL", "SELL", 5, 12),
     ]);
-    await recomputeHolding(db, "manual", "AAPL");
+    await recomputeHolding(db, "u1", "manual", "AAPL");
     expect(state.deleted).toHaveLength(1);
     expect(state.upserted).toBeNull();
   });
 
   it("throws on oversell (sell exceeds logged holding)", async () => {
     const { db } = mockDb([txn("AAPL", "BUY", 2, 10), txn("AAPL", "SELL", 3, 10)]);
-    await expect(recomputeHolding(db, "manual", "AAPL")).rejects.toThrow(/Cannot sell/);
+    await expect(recomputeHolding(db, "u1", "manual", "AAPL")).rejects.toThrow(/Cannot sell/);
   });
 
   it("per-position costs reconcile to the portfolio total", async () => {
@@ -112,7 +112,7 @@ describe("recomputeHolding average-cost basis", () => {
     const totals = new Map<string, number>();
     for (const symbol of ["AAPL", "MSFT"]) {
       const { db, state } = mockDb(txns);
-      await recomputeHolding(db, "manual", symbol);
+      await recomputeHolding(db, "u1", "manual", symbol);
       totals.set(
         symbol,
         state.upserted!.create.quantity * state.upserted!.create.avgCost,
@@ -362,7 +362,7 @@ describe("importIbkrTrades tombstones (deleted trades stay deleted)", () => {
         externalId: "ibkr:txn-1",
       },
     ]);
-    const stats = await importIbkrTrades(db, [trade()], []);
+    const stats = await importIbkrTrades(db, "u1", [trade()], []);
     expect(inserted).toHaveLength(0);
     expect(stats.imported).toBe(0);
     expect(stats.duplicatesSkipped).toBe(1);
@@ -382,7 +382,7 @@ describe("importIbkrTrades tombstones (deleted trades stay deleted)", () => {
         externalId: null,
       },
     ]);
-    const stats = await importIbkrTrades(db, [trade({ transactionId: "txn-9" })], []);
+    const stats = await importIbkrTrades(db, "u1", [trade({ transactionId: "txn-9" })], []);
     expect(inserted).toHaveLength(1);
     expect(stats.imported).toBe(1);
     expect(inserted[0]).toMatchObject({ source: "ibkr", externalId: "ibkr:txn-9" });
@@ -390,7 +390,7 @@ describe("importIbkrTrades tombstones (deleted trades stay deleted)", () => {
 
   it("still imports a trade that was never deleted", async () => {
     const { db, inserted } = importDb([]);
-    const stats = await importIbkrTrades(db, [trade()], []);
+    const stats = await importIbkrTrades(db, "u1", [trade()], []);
     expect(inserted).toHaveLength(1);
     expect(stats.imported).toBe(1);
   });
@@ -418,7 +418,7 @@ describe("curveTradeLegs source filtering", () => {
     }) as unknown as AppDb;
 
   it("returns all legs without a filter", async () => {
-    const { legs } = await curveTradeLegs(mockCurveDb());
+    const { legs } = await curveTradeLegs(mockCurveDb(), "u1");
     expect(legs.map((l) => l.symbol).sort()).toEqual(["AAPL", "TSLA"]);
   });
 
@@ -427,20 +427,20 @@ describe("curveTradeLegs source filtering", () => {
     // full-history curve, printing 1M P/L -$49,291 on a $20,868 portfolio.
     // The curve must exclude disconnected platforms so performance always
     // reflects the connected portfolio.
-    const { legs } = await curveTradeLegs(mockCurveDb(), ["manual"]);
+    const { legs } = await curveTradeLegs(mockCurveDb(), "u1", ["manual"]);
     expect(legs).toHaveLength(1);
     expect(legs[0]!.symbol).toBe("TSLA");
     expect(legs[0]!.source).toBe("manual");
   });
 
   it("matches sources case-insensitively", async () => {
-    const { legs } = await curveTradeLegs(mockCurveDb(), ["IBKR"]);
+    const { legs } = await curveTradeLegs(mockCurveDb(), "u1", ["IBKR"]);
     expect(legs).toHaveLength(1);
     expect(legs[0]!.symbol).toBe("AAPL");
   });
 
   it("returns no legs when the universe has no history", async () => {
-    const { legs } = await curveTradeLegs(mockCurveDb(), ["binance"]);
+    const { legs } = await curveTradeLegs(mockCurveDb(), "u1", ["binance"]);
     expect(legs).toHaveLength(0);
   });
 });

@@ -18,6 +18,7 @@ vi.mock("@astryxdesign/core", () => ({
   },
 }));
 vi.mock("~/app/_components/locale", () => ({ useLocale: () => ({ aiLocale: "en" }), localeShort: () => "EN" }));
+vi.mock("next-auth/react", () => ({ useSession: () => ({ status: "authenticated" }) }));
 vi.mock("~/trpc/react", () => {
   const meta = {
     providers: [

@@ -32,7 +32,9 @@ export type BrokerId = "ibkr" | "questrade" | "futu" | "webull" | "longbridge";
 
 export interface HoldingRow {
   id: string;
-  /** Platform whose log rows this holding folds — one row per (source, symbol). */
+  /** The signed-in user this row belongs to. */
+  userId: string;
+  /** Platform whose log rows this holding folds — one row per (userId, source, symbol). */
   source: string;
   symbol: string;
   name: string | null;
@@ -46,6 +48,8 @@ export interface HoldingRow {
 
 export interface TransactionRow {
   id: string;
+  /** The signed-in user this row belongs to. */
+  userId: string;
   symbol: string;
   type: string;
   quantity: number;
@@ -63,6 +67,8 @@ export interface TransactionRow {
 /** Tombstone for a user-deleted transaction — stops IBKR auto-sync resurrecting it. */
 export interface DeletedTransactionRow {
   id: string;
+  /** The signed-in user this row belongs to. */
+  userId: string;
   /** Platform of the deleted row ("manual" | "ibkr"). */
   source: string;
   symbol: string;
@@ -210,6 +216,8 @@ export interface ExchangeSyncRow {
 
 export interface PortfolioSnapshotRow {
   id: string;
+  /** The signed-in user this row belongs to. */
+  userId: string;
   date: string; // YYYY-MM-DD (local)
   marketValue: number;
   /** Null when any position lacked a recorded cost — unknown is never $0. */
@@ -479,38 +487,57 @@ export interface AppDb {
     }): Promise<SyncTokenRow>;
     delete(args: { where: { id: string } }): Promise<SyncTokenRow>;
   };
+  /**
+   * The trade log (holding, transaction, deletedTransaction, portfolioSnapshot)
+   * is per user: every call names the userId, so no query can reach another
+   * user's rows and forgetting it is a type error.
+   */
   holding: {
-    findMany(args: { orderBy: { symbol: SortDir } }): Promise<HoldingRow[]>;
+    findMany(args: {
+      where: { userId: string };
+      orderBy: { symbol: SortDir };
+    }): Promise<HoldingRow[]>;
     upsert(args: {
-      where: { source_symbol: { source: LedgerSource; symbol: string } };
+      where: {
+        userId_source_symbol: { userId: string; source: LedgerSource; symbol: string };
+      };
       update: { quantity: number; avgCost: number };
-      create: { source: LedgerSource; symbol: string; quantity: number; avgCost: number };
+      create: {
+        userId: string;
+        source: LedgerSource;
+        symbol: string;
+        quantity: number;
+        avgCost: number;
+      };
     }): Promise<HoldingRow>;
     /**
      * Soft delete: sets deletedAt instead of removing the row, so cleared
      * holdings are recoverable via `restore`. findMany excludes soft-deleted
      * rows; upsert revives them.
      */
-    deleteMany(args: { where: { symbol: string; source?: LedgerSource } }): Promise<{ count: number }>;
+    deleteMany(args: {
+      where: { userId: string; symbol: string; source?: LedgerSource };
+    }): Promise<{ count: number }>;
     /**
      * Recover soft-deleted holdings: clears deletedAt.
      * Optional — the local-dev Prisma client doesn't implement it.
      */
-    restore?(args: { where: { symbol: string } }): Promise<{ count: number }>;
+    restore?(args: { where: { userId: string; symbol: string } }): Promise<{ count: number }>;
     updateMany(args: {
-      where: { symbol: string; source: LedgerSource; name: null };
+      where: { userId: string; symbol: string; source: LedgerSource; name: null };
       data: { name: string };
     }): Promise<{ count: number }>;
   };
   transaction: {
     findMany(args: {
-      where?: { symbol: string; source?: LedgerSource };
+      where: { userId: string; symbol?: string; source?: LedgerSource };
       orderBy: Array<{ executedAt?: SortDir; externalId?: SortDir; id?: SortDir }>;
       take?: number;
     }): Promise<TransactionRow[]>;
-    findUnique(args: { where: { id: string } }): Promise<TransactionRow | null>;
+    findUnique(args: { where: { id: string; userId: string } }): Promise<TransactionRow | null>;
     create(args: {
       data: {
+        userId: string;
         symbol: string;
         type: string;
         quantity: number;
@@ -522,10 +549,12 @@ export interface AppDb {
         externalId?: string | null;
       };
     }): Promise<TransactionRow>;
-    delete(args: { where: { id: string } }): Promise<TransactionRow>;
-    deleteMany(args: { where: { symbol: string; source?: LedgerSource } }): Promise<{ count: number }>;
+    delete(args: { where: { id: string; userId: string } }): Promise<TransactionRow>;
+    deleteMany(args: {
+      where: { userId: string; symbol: string; source?: LedgerSource };
+    }): Promise<{ count: number }>;
     update(args: {
-      where: { id: string };
+      where: { id: string; userId: string };
       data: {
         type?: string;
         quantity?: number;
@@ -542,9 +571,10 @@ export interface AppDb {
    * next auto-sync. Local-dev Prisma and the D1 adapter both implement it.
    */
   deletedTransaction: {
-    findMany(): Promise<DeletedTransactionRow[]>;
+    findMany(args: { where: { userId: string } }): Promise<DeletedTransactionRow[]>;
     create(args: {
       data: {
+        userId: string;
         source: LedgerSource;
         symbol: string;
         type: string;
@@ -557,12 +587,14 @@ export interface AppDb {
   };
   portfolioSnapshot: {
     findMany(args: {
+      where: { userId: string };
       orderBy: Array<{ date?: SortDir }>;
     }): Promise<PortfolioSnapshotRow[]>;
-    deleteMany(): Promise<{ count: number }>;
+    deleteMany(args: { where: { userId: string } }): Promise<{ count: number }>;
     upsert(args: {
-      where: { date: string };
+      where: { userId_date: { userId: string; date: string } };
       create: {
+        userId: string;
         date: string;
         marketValue: number;
         costBasis: number | null;
@@ -806,6 +838,7 @@ function mapSyncToken(r: RawRow): SyncTokenRow {
 function mapHolding(r: RawRow): HoldingRow {
   return {
     id: r.id as string,
+    userId: r.userId as string,
     source: r.source as string,
     symbol: r.symbol as string,
     name: (r.name as string | null) ?? null,
@@ -820,6 +853,7 @@ function mapHolding(r: RawRow): HoldingRow {
 function mapTransaction(r: RawRow): TransactionRow {
   return {
     id: r.id as string,
+    userId: r.userId as string,
     symbol: r.symbol as string,
     type: r.type as string,
     quantity: r.quantity as number,
@@ -836,6 +870,7 @@ function mapTransaction(r: RawRow): TransactionRow {
 function mapDeletedTransaction(r: RawRow): DeletedTransactionRow {
   return {
     id: r.id as string,
+    userId: r.userId as string,
     source: r.source as string,
     symbol: r.symbol as string,
     type: r.type as string,
@@ -850,6 +885,7 @@ function mapDeletedTransaction(r: RawRow): DeletedTransactionRow {
 function mapPortfolioSnapshot(r: RawRow): PortfolioSnapshotRow {
   return {
     id: r.id as string,
+    userId: r.userId as string,
     date: r.date as string,
     marketValue: r.marketValue as number,
     costBasis: (r.costBasis as number | null) ?? null,
@@ -1477,8 +1513,9 @@ export function createD1Db(d1: D1Database): AppDb {
       const dir = args.orderBy.symbol === "desc" ? "DESC" : "ASC";
       const { results } = await d1
         .prepare(
-          `SELECT * FROM "Holding" WHERE "deletedAt" IS NULL ORDER BY "symbol" ${dir}`,
+          `SELECT * FROM "Holding" WHERE "userId" = ? AND "deletedAt" IS NULL ORDER BY "symbol" ${dir}`,
         )
+        .bind(args.where.userId)
         .all();
       return (results as unknown as RawRow[]).map(mapHolding);
     },
@@ -1488,9 +1525,9 @@ export function createD1Db(d1: D1Database): AppDb {
       const id = crypto.randomUUID();
       await d1
         .prepare(
-          `INSERT INTO "Holding" ("id", "source", "symbol", "name", "quantity", "avgCost", "createdAt", "updatedAt", "deletedAt")
-           VALUES (?, ?, ?, NULL, ?, ?, ?, ?, NULL)
-           ON CONFLICT("source", "symbol") DO UPDATE SET
+          `INSERT INTO "Holding" ("id", "userId", "source", "symbol", "name", "quantity", "avgCost", "createdAt", "updatedAt", "deletedAt")
+           VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, NULL)
+           ON CONFLICT("userId", "source", "symbol") DO UPDATE SET
              "quantity" = excluded."quantity",
              "avgCost" = excluded."avgCost",
              "updatedAt" = excluded."updatedAt",
@@ -1498,6 +1535,7 @@ export function createD1Db(d1: D1Database): AppDb {
         )
         .bind(
           id,
+          args.create.userId,
           args.create.source,
           args.create.symbol,
           args.create.quantity,
@@ -1506,10 +1544,10 @@ export function createD1Db(d1: D1Database): AppDb {
           now,
         )
         .run();
-      const { source, symbol } = args.where.source_symbol;
+      const { userId, source, symbol } = args.where.userId_source_symbol;
       const row = await d1
-        .prepare(`SELECT * FROM "Holding" WHERE "source" = ? AND "symbol" = ?`)
-        .bind(source, symbol)
+        .prepare(`SELECT * FROM "Holding" WHERE "userId" = ? AND "source" = ? AND "symbol" = ?`)
+        .bind(userId, source, symbol)
         .first();
       if (!row) throw new Error(`upsert failed for holding ${source}:${symbol}`);
       return mapHolding(row as unknown as RawRow);
@@ -1518,13 +1556,13 @@ export function createD1Db(d1: D1Database): AppDb {
     deleteMany: async (args) => {
       // Soft delete — the row stays for recovery via `restore`. Without a
       // source it clears the symbol on every platform (deleteHolding of all).
-      const { symbol, source } = args.where;
+      const { userId, symbol, source } = args.where;
       const r = await d1
         .prepare(
-          `UPDATE "Holding" SET "deletedAt" = ? WHERE "symbol" = ? AND "deletedAt" IS NULL` +
+          `UPDATE "Holding" SET "deletedAt" = ? WHERE "userId" = ? AND "symbol" = ? AND "deletedAt" IS NULL` +
             (source ? ` AND "source" = ?` : ""),
         )
-        .bind(new Date().toISOString(), symbol, ...(source ? [source] : []))
+        .bind(new Date().toISOString(), userId, symbol, ...(source ? [source] : []))
         .run();
       return { count: r.meta.changes ?? 0 };
     },
@@ -1532,9 +1570,9 @@ export function createD1Db(d1: D1Database): AppDb {
     restore: async (args) => {
       const r = await d1
         .prepare(
-          `UPDATE "Holding" SET "deletedAt" = NULL, "updatedAt" = ? WHERE "symbol" = ? AND "deletedAt" IS NOT NULL`,
+          `UPDATE "Holding" SET "deletedAt" = NULL, "updatedAt" = ? WHERE "userId" = ? AND "symbol" = ? AND "deletedAt" IS NOT NULL`,
         )
-        .bind(new Date().toISOString(), args.where.symbol)
+        .bind(new Date().toISOString(), args.where.userId, args.where.symbol)
         .run();
       return { count: r.meta.changes ?? 0 };
     },
@@ -1542,9 +1580,9 @@ export function createD1Db(d1: D1Database): AppDb {
     updateMany: async (args) => {
       const r = await d1
         .prepare(
-          `UPDATE "Holding" SET "name" = ? WHERE "symbol" = ? AND "source" = ? AND "name" IS NULL AND "deletedAt" IS NULL`,
+          `UPDATE "Holding" SET "name" = ? WHERE "userId" = ? AND "symbol" = ? AND "source" = ? AND "name" IS NULL AND "deletedAt" IS NULL`,
         )
-        .bind(args.data.name, args.where.symbol, args.where.source)
+        .bind(args.data.name, args.where.userId, args.where.symbol, args.where.source)
         .run();
       return { count: r.meta.changes ?? 0 };
     },
@@ -1552,15 +1590,15 @@ export function createD1Db(d1: D1Database): AppDb {
 
   const transaction: AppDb["transaction"] = {
     findMany: async (args) => {
-      const binds: unknown[] = [];
-      let sql = `SELECT * FROM "Transaction"`;
-      if (args.where?.symbol) {
-        sql += ` WHERE "symbol" = ?`;
+      const binds: unknown[] = [args.where.userId];
+      let sql = `SELECT * FROM "Transaction" WHERE "userId" = ?`;
+      if (args.where.symbol !== undefined) {
+        sql += ` AND "symbol" = ?`;
         binds.push(args.where.symbol);
-        if (args.where.source) {
-          sql += ` AND "source" = ?`;
-          binds.push(args.where.source);
-        }
+      }
+      if (args.where.source !== undefined) {
+        sql += ` AND "source" = ?`;
+        binds.push(args.where.source);
       }
       const order = args.orderBy
         .flatMap((o) =>
@@ -1580,8 +1618,8 @@ export function createD1Db(d1: D1Database): AppDb {
 
     findUnique: async (args) => {
       const row = await d1
-        .prepare(`SELECT * FROM "Transaction" WHERE "id" = ?`)
-        .bind(args.where.id)
+        .prepare(`SELECT * FROM "Transaction" WHERE "id" = ? AND "userId" = ?`)
+        .bind(args.where.id, args.where.userId)
         .first();
       return row ? mapTransaction(row as unknown as RawRow) : null;
     },
@@ -1590,6 +1628,7 @@ export function createD1Db(d1: D1Database): AppDb {
       const d = args.data;
       const row: TransactionRow = {
         id: crypto.randomUUID(),
+        userId: d.userId,
         symbol: d.symbol,
         type: d.type,
         quantity: d.quantity,
@@ -1604,11 +1643,12 @@ export function createD1Db(d1: D1Database): AppDb {
       await d1
         .prepare(
           `INSERT INTO "Transaction"
-             ("id", "symbol", "type", "quantity", "price", "fees", "executedAt", "note", "source", "externalId", "createdAt")
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             ("id", "userId", "symbol", "type", "quantity", "price", "fees", "executedAt", "note", "source", "externalId", "createdAt")
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           row.id,
+          row.userId,
           row.symbol,
           row.type,
           row.quantity,
@@ -1654,13 +1694,13 @@ export function createD1Db(d1: D1Database): AppDb {
       }
       if (sets.length > 0) {
         await d1
-          .prepare(`UPDATE "Transaction" SET ${sets.join(", ")} WHERE "id" = ?`)
-          .bind(...binds, args.where.id)
+          .prepare(`UPDATE "Transaction" SET ${sets.join(", ")} WHERE "id" = ? AND "userId" = ?`)
+          .bind(...binds, args.where.id, args.where.userId)
           .run();
       }
       const updated = await d1
-        .prepare(`SELECT * FROM "Transaction" WHERE "id" = ?`)
-        .bind(args.where.id)
+        .prepare(`SELECT * FROM "Transaction" WHERE "id" = ? AND "userId" = ?`)
+        .bind(args.where.id, args.where.userId)
         .first();
       if (!updated) throw new Error("Transaction not found");
       return mapTransaction(updated as unknown as RawRow);
@@ -1668,33 +1708,34 @@ export function createD1Db(d1: D1Database): AppDb {
 
     delete: async (args) => {
       const row = await d1
-        .prepare(`SELECT * FROM "Transaction" WHERE "id" = ?`)
-        .bind(args.where.id)
+        .prepare(`SELECT * FROM "Transaction" WHERE "id" = ? AND "userId" = ?`)
+        .bind(args.where.id, args.where.userId)
         .first();
       if (!row) throw new Error(`Transaction ${args.where.id} not found`);
       await d1
-        .prepare(`DELETE FROM "Transaction" WHERE "id" = ?`)
-        .bind(args.where.id)
+        .prepare(`DELETE FROM "Transaction" WHERE "id" = ? AND "userId" = ?`)
+        .bind(args.where.id, args.where.userId)
         .run();
       return mapTransaction(row as unknown as RawRow);
     },
 
     deleteMany: async (args) => {
-      const { symbol, source } = args.where;
+      const { userId, symbol, source } = args.where;
       const r = await d1
         .prepare(
-          `DELETE FROM "Transaction" WHERE "symbol" = ?` + (source ? ` AND "source" = ?` : ""),
+          `DELETE FROM "Transaction" WHERE "userId" = ? AND "symbol" = ?` + (source ? ` AND "source" = ?` : ""),
         )
-        .bind(symbol, ...(source ? [source] : []))
+        .bind(userId, symbol, ...(source ? [source] : []))
         .run();
       return { count: r.meta.changes ?? 0 };
     },
   };
 
   const deletedTransaction: AppDb["deletedTransaction"] = {
-    findMany: async () => {
+    findMany: async (args) => {
       const { results } = await d1
-        .prepare(`SELECT * FROM "DeletedTransaction"`)
+        .prepare(`SELECT * FROM "DeletedTransaction" WHERE "userId" = ?`)
+        .bind(args.where.userId)
         .all();
       return (results as unknown as RawRow[]).map(mapDeletedTransaction);
     },
@@ -1703,6 +1744,7 @@ export function createD1Db(d1: D1Database): AppDb {
       const d = args.data;
       const row: DeletedTransactionRow = {
         id: crypto.randomUUID(),
+        userId: d.userId,
         source: d.source,
         symbol: d.symbol,
         type: d.type,
@@ -1715,11 +1757,12 @@ export function createD1Db(d1: D1Database): AppDb {
       await d1
         .prepare(
           `INSERT INTO "DeletedTransaction"
-             ("id", "source", "symbol", "type", "quantity", "price", "executedAt", "externalId", "deletedAt")
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+             ("id", "userId", "source", "symbol", "type", "quantity", "price", "executedAt", "externalId", "deletedAt")
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           row.id,
+          row.userId,
           row.source,
           row.symbol,
           row.type,
@@ -1744,7 +1787,8 @@ export function createD1Db(d1: D1Database): AppDb {
         )
         .join(", ");
       const { results } = await d1
-        .prepare(`SELECT * FROM "PortfolioSnapshot" ORDER BY ${order}`)
+        .prepare(`SELECT * FROM "PortfolioSnapshot" WHERE "userId" = ? ORDER BY ${order}`)
+        .bind(args.where.userId)
         .all();
       return (results as unknown as RawRow[]).map(mapPortfolioSnapshot);
     },
@@ -1754,9 +1798,9 @@ export function createD1Db(d1: D1Database): AppDb {
       await d1
         .prepare(
           `INSERT INTO "PortfolioSnapshot"
-             ("id", "date", "marketValue", "costBasis", "totalPL", "dayPL", "holdingsCount", "createdAt")
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT("date") DO UPDATE SET
+             ("id", "userId", "date", "marketValue", "costBasis", "totalPL", "dayPL", "holdingsCount", "createdAt")
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT("userId", "date") DO UPDATE SET
              "marketValue" = excluded."marketValue",
              "costBasis" = excluded."costBasis",
              "totalPL" = excluded."totalPL",
@@ -1765,6 +1809,7 @@ export function createD1Db(d1: D1Database): AppDb {
         )
         .bind(
           crypto.randomUUID(),
+          c.userId,
           c.date,
           c.marketValue,
           c.costBasis ?? null,
@@ -1775,15 +1820,18 @@ export function createD1Db(d1: D1Database): AppDb {
         )
         .run();
       const row = await d1
-        .prepare(`SELECT * FROM "PortfolioSnapshot" WHERE "date" = ?`)
-        .bind(c.date)
+        .prepare(`SELECT * FROM "PortfolioSnapshot" WHERE "userId" = ? AND "date" = ?`)
+        .bind(c.userId, c.date)
         .first();
       if (!row) throw new Error("PortfolioSnapshot upsert failed");
       return mapPortfolioSnapshot(row as unknown as RawRow);
     },
 
-    deleteMany: async () => {
-      const r = await d1.prepare(`DELETE FROM "PortfolioSnapshot"`).run();
+    deleteMany: async (args) => {
+      const r = await d1
+        .prepare(`DELETE FROM "PortfolioSnapshot" WHERE "userId" = ?`)
+        .bind(args.where.userId)
+        .run();
       return { count: r.meta.changes ?? 0 };
     },
   };

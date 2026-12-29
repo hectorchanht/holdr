@@ -67,11 +67,9 @@ describe("login boundary", () => {
     "exchanges.balances", "exchanges.binanceDirectSync", "exchanges.status", "exchanges.sync",
     "ibkr.analytics", "ibkr.status", "ibkr.sync",
     "longbridge.analytics", "longbridge.status", "longbridge.sync",
-    "portfolio.clearManualData", "portfolio.clearSnapshots", "portfolio.deleteHolding",
-    "portfolio.deleteTransaction", "portfolio.equityCurve", "portfolio.exportBackup", "portfolio.flair",
-    "portfolio.handsStats", "portfolio.importBackup", "portfolio.insights", "portfolio.quote",
-    "portfolio.recordSnapshot", "portfolio.recordTransaction", "portfolio.summary",
-    "portfolio.transactions", "portfolio.updateTransaction", "portfolio.xirr",
+    // Maths over positions the browser sends; none reads a stored log (ledger-owner.test.ts).
+    "portfolio.equityCurve", "portfolio.handsStats", "portfolio.insights", "portfolio.quote",
+    "portfolio.summary", "portfolio.xirr",
     "push.subscribe", "push.unsubscribe", "push.vapidKey",
     "questrade.analytics", "questrade.status", "questrade.sync",
     "webull.analytics", "webull.status", "webull.sync",
@@ -96,6 +94,7 @@ describe("the endpoint", () => {
   const row = { symbol: "aapl", type: "BUY", quantity: 2, price: 100, executedAt: new Date("2026-01-05T12:00:00Z") };
 
   it("a written trade reads back from D1 with its Date intact", async () => {
+    h.session.mockResolvedValue({ user: { id: "u1" }, expires: "2099-01-01" });
     vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
     try {
       expect((await mutate("portfolio.recordTransaction", row)).status).toBe(200);
@@ -110,6 +109,7 @@ describe("the endpoint", () => {
   });
 
   it("bad input is a 400 naming the field, and writes nothing", async () => {
+    h.session.mockResolvedValue({ user: { id: "u1" }, expires: "2099-01-01" });
     const r = await mutate("portfolio.recordTransaction", { ...row, quantity: -1 });
     expect(r.status).toBe(400);
     expect(r.body.error?.json.data.zodError).toMatchObject({ fieldErrors: { quantity: expect.any(Array) as unknown } });

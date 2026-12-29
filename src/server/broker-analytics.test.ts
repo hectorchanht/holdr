@@ -1,6 +1,6 @@
 /**
  * Broker analytics on the real createD1Db SQL: realized P/L, commissions and
- * dividends come from one broker's rows, and (Webull, Longbridge) one user's.
+ * dividends come from one broker's rows, and one user's.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -78,23 +78,21 @@ describe.each(["webull", "longbridge"] as const)("%s analytics", (broker) => {
   });
 });
 
-describe("shared-snapshot brokers", () => {
+describe("ibkr and questrade", () => {
   it.each(["ibkr", "questrade"] as const)("%s analytics excludes every other broker's rows", async (broker) => {
-    await seed("ibkr", "U1", 100);
-    await seed("questrade", "questrade:111", 100);
+    await seed("ibkr", "ibkr:u1:U1", 100);
+    await seed("questrade", "questrade:u1:111", 100);
     await seed("webull", "webull:u1:A", 5000);
     expect((await api("u1")[broker].analytics()).totals).toMatchObject({ trades: 1, realizedPnl: 100, dividends: 10 });
   });
 
   it("IBKR analytics carries display names", async () => {
-    await seed("ibkr", "U1", 100);
-    expect((await api().ibkr.analytics()).names).toEqual({ ACME: "ACME Ltd" });
+    await seed("ibkr", "ibkr:u1:U1", 100);
+    expect((await api("u1").ibkr.analytics()).names).toEqual({ ACME: "ACME Ltd" });
   });
 
-  // KNOWN BUG: same cause as the positions leak in broker-routers.test.ts:
-  // the rows carry no user id and the procedure is public.
-  it.fails("a logged-out visitor cannot read Questrade trades", async () => {
-    await seed("questrade", "questrade:111", 100);
+  it("a logged-out visitor cannot read Questrade trades", async () => {
+    await seed("questrade", "questrade:u1:111", 100);
     expect((await api().questrade.analytics()).recentTrades).toEqual([]);
   });
 });

@@ -151,7 +151,7 @@ export async function runBackfillWindow(
   if (trades.length > 0) {
     // Idempotent via externalId — re-fetching a window never duplicates.
     // Positions are period-independent, so the current snapshot anchors.
-    await mergeTrades(db, trades, opts.positions);
+    await mergeTrades(db, opts.userId, trades, opts.positions);
   }
 
   // Cash flows (dividends, interest, withholding tax…) go to the history

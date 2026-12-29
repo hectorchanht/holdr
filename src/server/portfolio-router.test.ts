@@ -31,10 +31,10 @@ import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 let sqlite: DatabaseSync;
 let db: AppDb;
-const api = (userId?: string) =>
+const api = (userId = "u1") =>
   createCallerFactory(portfolioRouter)({
     db,
-    session: userId ? { user: { id: userId, email: `${userId}@example.com` }, expires: "2099-01-01" } : null,
+    session: { user: { id: userId, email: `${userId}@example.com` }, expires: "2099-01-01" },
     headers: new Headers(),
   } as never);
 
@@ -42,17 +42,17 @@ const day = (d: number) => new Date(Date.UTC(2026, 0, d, 12));
 const trade = (symbol: string, type: "BUY" | "SELL", quantity: number, price: number, d: number, externalId?: string) =>
   db.transaction.create({
     data: {
-      symbol, type, quantity, price, fees: 0, executedAt: day(d),
+      userId: "u1", symbol, type, quantity, price, fees: 0, executedAt: day(d),
       source: externalId ? "ibkr" : "manual", externalId: externalId ?? null,
     },
   });
 const log = async () =>
-  (await db.transaction.findMany({ orderBy: [{ executedAt: "asc" }] })).map(
+  (await db.transaction.findMany({ where: { userId: "u1" }, orderBy: [{ executedAt: "asc" }] })).map(
     (t) => [t.source, t.symbol, t.type, t.quantity],
   );
 const holdings = async () =>
-  (await db.holding.findMany({ orderBy: { symbol: "asc" } })).map((x) => [x.source, x.symbol, x.quantity, x.avgCost]);
-const stones = async () => (await db.deletedTransaction.findMany()).map((s) => s.externalId);
+  (await db.holding.findMany({ where: { userId: "u1" }, orderBy: { symbol: "asc" } })).map((x) => [x.source, x.symbol, x.quantity, x.avgCost]);
+const stones = async () => (await db.deletedTransaction.findMany({ where: { userId: "u1" } })).map((s) => s.externalId);
 
 beforeEach(() => {
   sqlite = freshSqlite();
@@ -69,7 +69,7 @@ describe("recordTransaction", () => {
     await api().recordTransaction({ symbol: " aapl ", type: "BUY", quantity: 10, price: 100, fees: 5, executedAt: day(1) });
     await api().recordTransaction({ symbol: "AAPL", type: "SELL", quantity: 4, price: 120, executedAt: day(2) });
     expect(await holdings()).toEqual([["manual", "AAPL", 6, 100.5]]);
-    expect((await db.holding.findMany({ orderBy: { symbol: "asc" } }))[0]!.name).toBe("AAPL Inc");
+    expect((await db.holding.findMany({ where: { userId: "u1" }, orderBy: { symbol: "asc" } }))[0]!.name).toBe("AAPL Inc");
   });
 
   it("a manual sell cannot draw on IBKR shares", async () => {
@@ -107,7 +107,7 @@ describe("updateTransaction", () => {
     await trade("AAPL", "BUY", 10, 100, 1);
     const sell = await trade("AAPL", "SELL", 1, 100, 2);
     await expect(edit(sell.id, 50)).rejects.toThrow(/Cannot sell/);
-    expect((await db.transaction.findUnique({ where: { id: sell.id } }))?.quantity).toBe(1);
+    expect((await db.transaction.findUnique({ where: { id: sell.id, userId: "u1" } }))?.quantity).toBe(1);
   });
 });
 
@@ -162,13 +162,6 @@ describe("backup", () => {
     expect(await holdings()).toEqual([["ibkr", "AAPL", 3, 100], ["manual", "TSLA", 2, 10.5]]);
     const alerts = await db.priceAlert.findMany({ where: { active: true, deletedAt: null } });
     expect(alerts.map((x) => x.userId).sort()).toEqual(["u1", "u2"]);
-  });
-
-  it("anonymous export carries no price alerts", async () => {
-    await db.priceAlert.create({
-      data: { userId: "u1", email: "u1@example.com", symbol: "TSLA", targetPrice: 50, direction: "above" },
-    });
-    expect((await api().exportBackup()).priceAlerts).toEqual([]);
   });
 
   it("infers the platform of legacy rows from the IBKR externalId", async () => {
@@ -230,9 +223,9 @@ describe("summary", () => {
     h.prices = { AAPL: [100, 100] };
     await trade("AAPL", "BUY", 2, 90, 1, "ibkr:1");
     await db.holding.upsert({
-      where: { source_symbol: { source: "ibkr", symbol: "AAPL" } },
+      where: { userId_source_symbol: { userId: "u1", source: "ibkr", symbol: "AAPL" } },
       update: { quantity: 2, avgCost: 90 },
-      create: { source: "ibkr", symbol: "AAPL", quantity: 2, avgCost: 90 },
+      create: { userId: "u1", source: "ibkr", symbol: "AAPL", quantity: 2, avgCost: 90 },
     });
     const s = await api().summary({
       brokerPositions: [

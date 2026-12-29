@@ -44,7 +44,7 @@ import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 let sqlite: DatabaseSync;
 let db: AppDb;
 const api = () =>
-  createCallerFactory(portfolioRouter)({ db, session: null, headers: new Headers() } as never);
+  createCallerFactory(portfolioRouter)({ db, session: { user: { id: "u1" }, expires: "2099-01-01" }, headers: new Headers() } as never);
 
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000);
 const iso = (days: number) => ago(days).toISOString().slice(0, 10);
@@ -55,12 +55,13 @@ const buy = (symbol: string, quantity: number, price: number, daysAgo: number) =
   api().recordTransaction({ symbol, type: "BUY", quantity, price, executedAt: ago(daysAgo) });
 const snapshot = (date: string, marketValue: number) => {
   const v = { marketValue, costBasis: null };
-  return db.portfolioSnapshot.upsert({ where: { date }, create: { date, ...v }, update: v });
+  const key = { userId: "u1", date };
+  return db.portfolioSnapshot.upsert({ where: { userId_date: key }, create: { ...key, ...v }, update: v });
 };
-const snapshots = () => db.portfolioSnapshot.findMany({ orderBy: [{ date: "asc" }] });
+const snapshots = () => db.portfolioSnapshot.findMany({ where: { userId: "u1" }, orderBy: [{ date: "asc" }] });
 
 beforeEach(() => {
-  sqlite = freshSqlite();
+  sqlite = freshSqlite("u1");
   db = createD1Db(d1Shim(sqlite));
   h.prices = {};
   h.fx = { hkd: 8 };

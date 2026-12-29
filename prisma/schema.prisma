@@ -22,10 +22,11 @@ datasource db {
 
 // A position in a single ticker on one platform. Derived from the transaction
 // log (recomputed on every buy/sell/delete) so the log stays the source of
-// truth. Keyed by (source, symbol): manual and IBKR trades of the same ticker
+// truth. Keyed by (userId, source, symbol): manual and IBKR trades of the same ticker
 // stay two rows; views join the platforms explicitly, never fold them.
 model Holding {
     id       String @id @default(cuid())
+    userId     String // the signed-in user this row belongs to
     source   String // platform of the log rows it folds: "manual" | "ibkr"
     symbol   String // normalized, e.g. "AAPL"
     name     String? // company name, filled from the quote feed when known
@@ -36,17 +37,19 @@ model Holding {
     updatedAt DateTime  @updatedAt
     deletedAt DateTime? // soft delete: cleared holdings are recoverable
 
-    @@unique([source, symbol])
-    @@index([symbol])
+    user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@unique([userId, source, symbol])
 }
 
 // Immutable log of every buy/sell. Holdings are recomputed from this table,
 // so deleting or editing a transaction automatically fixes the position.
 // Rows with source="ibkr" are imported from IBKR Flex syncs (deduplicated by
 // externalId). Each platform's rows form their own sub-ledger: holdings and
-// cost basis are computed per (source, symbol), never across platforms.
+// cost basis are computed per (user, source, symbol), never across platforms.
 model Transaction {
     id         String @id @default(cuid())
+    userId     String // the signed-in user this row belongs to
     symbol     String // normalized, e.g. "AAPL"
     type       String // "BUY" | "SELL" (validated by zod; sqlite has no enums)
     quantity   Float
@@ -59,13 +62,15 @@ model Transaction {
     source     String
     // Stable IBKR trade key ("ibkr:<transactionID>") for idempotent imports.
     // Null for manual rows.
-    externalId String? @unique
+    externalId String?
 
     createdAt DateTime @default(now())
 
-    @@index([symbol])
-    @@index([executedAt])
-    @@index([source, symbol])
+    user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@unique([userId, externalId])
+    @@index([userId, source, symbol])
+    @@index([userId, executedAt])
 }
 
 // Tombstones for user-deleted transactions. IBKR auto-sync re-imports any
@@ -76,21 +81,25 @@ model Transaction {
 // import dedupe, so a deleted manual trade can't come back as an ibkr row.
 model DeletedTransaction {
     id         String   @id @default(cuid())
+    userId     String // the signed-in user this row belongs to
     source     String // platform of the deleted row: "manual" | "ibkr"
     symbol     String
     type       String
     quantity   Float
     price      Float
     executedAt DateTime
-    externalId String?  @unique
+    externalId String?
     deletedAt  DateTime @default(now())
 
-    @@index([symbol])
+    user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@unique([userId, externalId])
 }
 
 // Snapshot of positions synced from a broker (IBKR Flex, Questrade, Futu,
 // Webull, Longbridge). Every sync replaces only its own broker's rows
-// (scoped by the mandatory broker column).
+// (scoped by the mandatory broker column) of its own user: accountId is
+// "<broker>:<userId>:<account>" in all three Broker* tables.
 model BrokerPosition {
     // hard-delete: broker snapshot mirror, every sync replaces its own broker's rows; the broker stays the source of truth (R3, conv-575)
     id            String   @id @default(cuid())
@@ -221,6 +230,10 @@ model User {
     exchangeBalances ExchangeBalance[]
     exchangeSyncs ExchangeSync[]
     syncTokens    SyncToken[]
+    transactions  Transaction[]
+    deletedTransactions DeletedTransaction[]
+    holdings      Holding[]
+    portfolioSnapshots PortfolioSnapshot[]
 }
 
 // Per-user IBKR Flex credentials, AES-GCM encrypted (see src/server/crypto.ts).
@@ -373,13 +386,17 @@ model AuthRateLimit {
 // browser's IBKR snapshot, not on the server.
 model PortfolioSnapshot {
     id            String   @id @default(cuid())
-    date          String   @unique // YYYY-MM-DD (local date)
+    userId     String // the signed-in user this row belongs to
+    date          String // YYYY-MM-DD (local date)
     marketValue   Float
     costBasis     Float? // null when any position lacks a recorded cost — unknown is never $0
     totalPL       Float?
     dayPL         Float?
     holdingsCount Int      @default(0)
     createdAt     DateTime @default(now())
+    user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@unique([userId, date])
 }
 
 // Price alerts: email the owner when a symbol crosses their target.

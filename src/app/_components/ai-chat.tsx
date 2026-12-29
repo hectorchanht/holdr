@@ -6,6 +6,7 @@ import { MessageCircle, Send, Settings2, Square, Trash2 } from "lucide-react";
 import { Button, IconButton, Selector, TextInput } from "@astryxdesign/core";
 
 import { api, type RouterOutputs } from "~/trpc/react";
+import { useTrades } from "~/app/_components/signed-in";
 import { AstryxScope } from "~/app/_components/astryx-scope";
 import { ChoiceButton } from "~/app/_components/buttons";
 import {
@@ -55,7 +56,7 @@ export function AiChat({
   hideTitle?: boolean;
 }) {
   const { aiLocale: globalAiLocale } = useLocale();
-  const { data: txns } = api.portfolio.transactions.useQuery({ limit: 10 });
+  const { data: txns } = useTrades(10);
   const { data: meta } = api.ai.meta.useQuery();
 
   const defaultSkills = useMemo(

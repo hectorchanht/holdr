@@ -30,6 +30,7 @@ vi.mock("~/app/_components/ai-models", async (original) => ({
   ...(await original<object>()),
   useAiProviders: () => providers,
 }));
+vi.mock("next-auth/react", () => ({ useSession: () => ({ status: "authenticated" }) }));
 vi.mock("~/trpc/react", () => ({
   api: {
     portfolio: { transactions: { useQuery: () => ({ data: [] }) } },

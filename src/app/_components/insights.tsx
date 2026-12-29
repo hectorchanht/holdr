@@ -6,6 +6,7 @@ import { RefreshCw } from "lucide-react";
 import { Button, IconButton, Selector, TextInput } from "@astryxdesign/core";
 
 import { api, type RouterOutputs } from "~/trpc/react";
+import { useTrades } from "~/app/_components/signed-in";
 import {
   aiErrorMessage,
   aiPick,
@@ -74,7 +75,7 @@ export function AiInsights({
   rows: Summary["rows"];
   totals: Summary["totals"];
 }) {
-  const { data: txns } = api.portfolio.transactions.useQuery({ limit: 10 });
+  const { data: txns } = useTrades(10);
   const { aiLocale: globalAiLocale } = useLocale();
   // Per-section locale override — defaults to global AI locale.
   const [localeOverride, setLocaleOverride] = useState<"en" | "zh-Hant" | "zh-Hans" | null>(null);

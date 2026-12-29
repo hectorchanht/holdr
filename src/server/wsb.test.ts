@@ -7,18 +7,18 @@ import { computeFlair } from "./wsb";
 
 let db: AppDb;
 beforeEach(() => {
-  db = createD1Db(d1Shim(freshSqlite()));
+  db = createD1Db(d1Shim(freshSqlite("u1")));
 });
 
 const add = (type: "BUY" | "SELL", quantity: number, price: number, daysAgo: number, fees = 0) =>
   db.transaction.create({
-    data: { symbol: "GME", type, quantity, price, fees, executedAt: new Date(Date.now() - daysAgo * 86_400_000 - 60_000), source: "manual" },
+    data: { userId: "u1", symbol: "GME", type, quantity, price, fees, executedAt: new Date(Date.now() - daysAgo * 86_400_000 - 60_000), source: "manual" },
   });
-const flair = async () => (await computeFlair(db, ["gme"])).GME;
+const flair = async () => (await computeFlair(db, "u1", ["gme"])).GME;
 
 describe("computeFlair", () => {
   it("gives nothing for a symbol with no buys", async () => {
-    expect(await computeFlair(db, [])).toEqual({});
+    expect(await computeFlair(db, "u1", [])).toEqual({});
     expect(await flair()).toBeUndefined();
   });
 
@@ -52,7 +52,7 @@ describe("computeFlair", () => {
     await add("BUY", 10, 100, 300);
     await add("SELL", 5, 90, 10);
     expect(await flair()).toMatchObject({ badge: "paper", realizedPnl: -50 });
-    db = createD1Db(d1Shim(freshSqlite()));
+    db = createD1Db(d1Shim(freshSqlite("u1")));
     await add("BUY", 10, 100, 300);
     await add("SELL", 10, 150, 295);
     expect(await flair()).toMatchObject({ badge: "paper", detail: "flipped in ~5d on average" });

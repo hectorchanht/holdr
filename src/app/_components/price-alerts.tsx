@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { useSession } from "next-auth/react";
 import { ArrowDown, ArrowUp, ArrowUpDown, Bell, BellPlus, X } from "lucide-react";
 
 import { Button, IconButton, TextInput } from "@astryxdesign/core";
 
 import { api, type RouterOutputs } from "~/trpc/react";
+import { SignedIn } from "~/app/_components/signed-in";
 import { AstryxScope } from "~/app/_components/astryx-scope";
 import { track } from "~/lib/posthog";
 
@@ -35,11 +35,19 @@ function loadPaSort(): PriceAlertSort {
 const csym = (s: string) => (/^\d{1,5}$/.test(s.trim()) ? "HK$" : "$");
 
 export function PriceAlerts() {
-  const { status } = useSession();
-  const listQ = api.alerts.list.useQuery(undefined, {
-    enabled: status === "authenticated",
-    retry: false,
-  });
+  return (
+    <SignedIn
+      icon={Bell}
+      why="Get an email when a stock crosses your target price."
+      action="Sign in to set alerts"
+    >
+      <AlertsForm />
+    </SignedIn>
+  );
+}
+
+function AlertsForm() {
+  const listQ = api.alerts.list.useQuery(undefined, { retry: false });
   const [symbol, setSymbol] = useState("");
   const [target, setTarget] = useState("");
   const [direction, setDirection] = useState<"above" | "below">("above");
@@ -69,31 +77,6 @@ export function PriceAlerts() {
     onSuccess: () => void listQ.refetch(),
     onError: (e) => setError(e.message),
   });
-
-  if (status === "loading") {
-    return (
-      <div className="rounded-xl border border-zinc-200 bg-white/60 p-4 dark:border-zinc-800 dark:bg-zinc-900/60 sm:p-5">
-        <p className="text-sm text-zinc-500">Checking sign-in…</p>
-      </div>
-    );
-  }
-
-  if (status !== "authenticated") {
-    return (
-      <div className="rounded-xl border border-zinc-200 bg-white/60 p-4 dark:border-zinc-800 dark:bg-zinc-900/60 sm:p-5">
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          <Bell size={15} className="mr-1.5 inline text-zinc-400" />
-          Get an email when a stock crosses your target price.
-        </p>
-        <a
-          href="/login"
-          className="mt-3 inline-block rounded-lg border border-zinc-200 bg-white px-4 py-2 text-sm font-semibold text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-700"
-        >
-          Sign in to set alerts
-        </a>
-      </div>
-    );
-  }
 
   const alerts = listQ.data ?? [];
   // Stable: ties keep server order.

@@ -3,7 +3,7 @@
 import { Bell } from "lucide-react";
 import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { button, click, inputsOf, mount, resetDom, server, settle, unmount } from "./dom.test-util";
+import { button, click, inputsOf, mount, resetDom, server, settle, unmount, USER } from "./dom.test-util";
 import { useSnapshotRecorder } from "./performance";
 import { PushToggle } from "./push-toggle";
 import { SmartAlerts } from "./smart-alerts";
@@ -68,7 +68,7 @@ describe("useSnapshotRecorder", () => {
     return null;
   }
   const visit = async (loaded: boolean, positions: typeof broker) => {
-    await mount(<Recorder loaded={loaded} positions={positions} />);
+    await mount(<Recorder loaded={loaded} positions={positions} />, USER);
     await unmount();
   };
   const sent = () => inputsOf("portfolio.recordSnapshot").length;
@@ -89,6 +89,11 @@ describe("useSnapshotRecorder", () => {
     vi.setSystemTime(NOW.getTime() + 24 * 3600_000);
     await visit(true, broker);
     expect(sent()).toBe(3);
+  });
+
+  it("a visitor has nothing recorded", async () => {
+    await mount(<Recorder loaded positions={broker} />);
+    expect(sent()).toBe(0);
   });
 
   it("a failed record is tried again on the next visit", async () => {

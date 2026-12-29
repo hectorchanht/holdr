@@ -48,6 +48,9 @@ export async function settle() {
   }
 }
 
+/** A signed-in user; `mount` without one is a visitor. */
+export const USER = { id: "u1", email: "u1@example.com" };
+
 export async function mount(node: ReactNode, user?: { id: string; email: string }) {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const host = document.body.appendChild(document.createElement("div"));

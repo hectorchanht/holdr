@@ -9,7 +9,7 @@ import { initAnalytics } from "~/lib/posthog";
 
 /**
  * Client-side providers. SessionProvider is outer so auth state is
- * available everywhere; sign-in is optional — the app works logged out.
+ * available everywhere; a visitor sees the app without a trade log.
  */
 export function Providers({ children }: { children: React.ReactNode }) {
   useEffect(() => {

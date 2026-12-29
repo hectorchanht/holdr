@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
-import { button, click, deferred, field, inputsOf, mount, resetDom, server, submit, type } from "./dom.test-util";
+import { button, click, deferred, field, inputsOf, mount, resetDom, server, submit, type, USER } from "./dom.test-util";
 
 const none = vi.hoisted(() => (...names: string[]) => () => Object.fromEntries(names.map((n) => [n, () => null])));
 vi.mock("~/lib/posthog", () => ({ track: vi.fn() }));
@@ -24,7 +24,7 @@ vi.mock("./smart-alerts", none("SmartAlerts"));
 vi.mock("./financial-freedom", none("FinancialFreedom"));
 vi.mock("./diamond-hands", none("DiamondHands"));
 vi.mock("./wsb", none("FlairBadge", "YoloMeter", "GainLossPorn"));
-vi.mock("./dawn-chrome", none("DawnHeader"));
+vi.mock("./dawn-chrome", () => ({ DawnHeader: (p: { actions: unknown }) => p.actions }));
 import { Dashboard } from "./dashboard";
 
 const row = (symbol: string, ledger: "manual" | "ibkr" | null, marketValue: number | null = 1000) => ({
@@ -48,7 +48,7 @@ const form = () => section("log-txn");
 const open = async () => {
   // The log form starts collapsed; an open layout is what a user who logs trades has.
   localStorage.setItem("holdr.dashboard-layout.v2", JSON.stringify({ collapsed: { "log-txn": false } }));
-  await mount(<Dashboard />);
+  await mount(<Dashboard />, USER);
 };
 const fill = async (values: Record<string, string>) => {
   for (const [label, value] of Object.entries(values)) await type(label, value, form());
@@ -260,6 +260,30 @@ describe("transaction list", () => {
     const text = section("txns").textContent!;
     expect(text).toContain("0700.HK");
     expect(text).toMatch(/@ (HK\$500|\$63)/);
+  });
+});
+
+describe("a visitor", () => {
+  beforeEach(async () => {
+    // A broker synced in this browser only: no row comes from a stored log.
+    server["portfolio.summary"] = () => summary([row("AAPL", null)]);
+    localStorage.setItem("holdr.dashboard-layout.v2", JSON.stringify({ collapsed: { "log-txn": false } }));
+    await mount(<Dashboard />);
+  });
+
+  it("is offered sign-in instead of the log and its form, and no trade is asked for", () => {
+    for (const [id, action] of [["log-txn", "Sign in to log a trade"], ["txns", "Sign in to see your trades"]] as const) {
+      const link = section(id).querySelector("a")!;
+      expect([link.textContent, link.getAttribute("href")]).toEqual([action, "/login"]);
+      expect(section(id).querySelector("input")).toBeNull();
+    }
+    expect(inputsOf("portfolio.transactions")).toEqual([]);
+  });
+
+  it("has no backup buttons in the settings menu", async () => {
+    await click("Settings menu");
+    expect(document.body.textContent).toContain("Sign in to back up your trade log");
+    expect(() => button("Export backup")).toThrow();
   });
 });
 

@@ -157,9 +157,9 @@ async function sendVerificationRequest(params: {
  * Built per request (not at module scope) so the D1 binding and worker env
  * resolve inside a request on Cloudflare Workers.
  *
- * Sign-in is optional: the portfolio works fully without it. Logging in lets
- * a user save their IBKR credentials to their account (encrypted server-side)
- * instead of re-pasting them in every browser.
+ * The trade log belongs to the signed-in user (protectedProcedure, scoped by
+ * user id). A visitor can look around and connect a broker for this browser
+ * only; signing in also saves broker credentials (encrypted server-side).
  */
 export const getAuthOptions = (): NextAuthOptions => {
   // NextAuth builds magic-link URLs from process.env.NEXTAUTH_URL, but on

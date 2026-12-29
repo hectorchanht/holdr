@@ -71,6 +71,7 @@ function seed(db: DatabaseSync) {
 function freshAll() {
   const db = new DatabaseSync(":memory:");
   migrate(db, () => true);
+  db.exec(`INSERT INTO "User" ("id") VALUES ('u1')`);
   return db;
 }
 
@@ -179,28 +180,28 @@ describe("D1 adapter on the migrated schema (seam)", () => {
     const app = createD1Db(d1Shim(sqlite));
     const at = new Date("2026-03-02T12:00:00Z");
     await app.transaction.create({
-      data: { symbol: "AAPL", type: "BUY", quantity: 10, price: 100, fees: 0, executedAt: at, source: "manual" },
+      data: { userId: "u1", symbol: "AAPL", type: "BUY", quantity: 10, price: 100, fees: 0, executedAt: at, source: "manual" },
     });
     await app.transaction.create({
-      data: { symbol: "AAPL", type: "BUY", quantity: 5, price: 120, fees: 0, executedAt: at, source: "ibkr", externalId: "ibkr:1" },
+      data: { userId: "u1", symbol: "AAPL", type: "BUY", quantity: 5, price: 120, fees: 0, executedAt: at, source: "ibkr", externalId: "ibkr:1" },
     });
-    await recomputeHolding(app, "manual", "AAPL");
-    await recomputeHolding(app, "ibkr", "AAPL");
-    const holdings = await app.holding.findMany({ orderBy: { symbol: "asc" } });
+    await recomputeHolding(app, "u1", "manual", "AAPL");
+    await recomputeHolding(app, "u1", "ibkr", "AAPL");
+    const holdings = await app.holding.findMany({ where: { userId: "u1" }, orderBy: { symbol: "asc" } });
     expect(holdings.map((h) => [h.source, h.symbol, h.quantity, h.avgCost]).sort()).toEqual([
       ["ibkr", "AAPL", 5, 120],
       ["manual", "AAPL", 10, 100],
     ]);
     // a manual sell never draws on IBKR shares
     await app.transaction.create({
-      data: { symbol: "AAPL", type: "SELL", quantity: 12, price: 130, fees: 0, executedAt: new Date("2026-03-03T12:00:00Z"), source: "manual" },
+      data: { userId: "u1", symbol: "AAPL", type: "SELL", quantity: 12, price: 130, fees: 0, executedAt: new Date("2026-03-03T12:00:00Z"), source: "manual" },
     });
-    await expect(recomputeHolding(app, "manual", "AAPL")).rejects.toThrow(/Cannot sell 12 AAPL: only 10 held \(manual\)/);
+    await expect(recomputeHolding(app, "u1", "manual", "AAPL")).rejects.toThrow(/Cannot sell 12 AAPL: only 10 held \(manual\)/);
     if (gatePath) {
       const { checkFold } = createRequire(import.meta.url)(gatePath) as {
         checkFold: (i: unknown[], o: unknown[], opts: { keys: string[] }) => unknown[];
       };
-      const inputs = await app.transaction.findMany({ orderBy: [{ id: "asc" }] });
+      const inputs = await app.transaction.findMany({ where: { userId: "u1" }, orderBy: [{ id: "asc" }] });
       expect(checkFold(inputs, holdings, { keys: ["symbol"] })).toEqual([]);
     }
   });
@@ -229,17 +230,17 @@ describe("D1 adapter on the migrated schema (seam)", () => {
     const sqlite = freshAll();
     const app = createD1Db(d1Shim(sqlite));
     await app.holding.upsert({
-      where: { source_symbol: { source: "manual", symbol: "MSFT" } },
+      where: { userId_source_symbol: { userId: "u1", source: "manual", symbol: "MSFT" } },
       update: { quantity: 1, avgCost: 1 },
-      create: { source: "manual", symbol: "MSFT", quantity: 1, avgCost: 1 },
+      create: { userId: "u1", source: "manual", symbol: "MSFT", quantity: 1, avgCost: 1 },
     });
     await app.holding.upsert({
-      where: { source_symbol: { source: "ibkr", symbol: "MSFT" } },
+      where: { userId_source_symbol: { userId: "u1", source: "ibkr", symbol: "MSFT" } },
       update: { quantity: 2, avgCost: 2 },
-      create: { source: "ibkr", symbol: "MSFT", quantity: 2, avgCost: 2 },
+      create: { userId: "u1", source: "ibkr", symbol: "MSFT", quantity: 2, avgCost: 2 },
     });
-    await app.holding.deleteMany({ where: { symbol: "MSFT", source: "manual" } });
-    const live = await app.holding.findMany({ orderBy: { symbol: "asc" } });
+    await app.holding.deleteMany({ where: { userId: "u1", symbol: "MSFT", source: "manual" } });
+    const live = await app.holding.findMany({ where: { userId: "u1" }, orderBy: { symbol: "asc" } });
     expect(live.map((h) => h.source)).toEqual(["ibkr"]);
   });
 });

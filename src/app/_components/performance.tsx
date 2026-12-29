@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { SegmentedControl, SegmentedControlItem } from "@astryxdesign/core";
 
+import { useSession } from "next-auth/react";
 import { api } from "~/trpc/react";
 import { AstryxScope } from "~/app/_components/astryx-scope";
 import { useCurrency } from "~/app/_components/currency";
@@ -299,10 +300,13 @@ export function useSnapshotRecorder(
   summaryLoaded: boolean,
   brokerInput: BrokerPositionInput[],
 ) {
+  const { status } = useSession();
+  const signedIn = status === "authenticated";
   const recordSnap = api.portfolio.recordSnapshot.useMutation();
 
   useEffect(() => {
-    if (!summaryLoaded) return;
+    // A visitor has no history to add to.
+    if (!summaryLoaded || !signedIn) return;
     const today = new Date().toLocaleDateString("en-CA"); // YYYY-MM-DD, local
     let prev: { date: string; broker: boolean } | null = null;
     try {
@@ -329,5 +333,5 @@ export function useSnapshotRecorder(
       },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [summaryLoaded, brokerInput]);
+  }, [summaryLoaded, signedIn, brokerInput]);
 }

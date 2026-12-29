@@ -246,7 +246,7 @@ describe("longbridge", () => {
 describe("questrade", () => {
   it("returns the rotated token and keeps other brokers' rows", async () => {
     await seedPosition("ibkr", "U123", "IBKR");
-    await seedPosition("questrade", "questrade:111", "OLD");
+    await seedPosition("questrade", "questrade:u1:111", "OLD");
     net.qtPositions.mockResolvedValue([
       { accountNumber: "111", symbol: "SHOP", symbolId: 1, openQuantity: 2, currentPrice: 10, currentMarketValue: 20 },
       { accountNumber: "111", symbol: "MYSTERY", symbolId: 2, openQuantity: 1, currentPrice: 1, currentMarketValue: 1 },
@@ -256,19 +256,20 @@ describe("questrade", () => {
       { currency: "USD", cash: 0, marketValue: 1, totalEquity: 1, buyingPower: null },
     ]);
     net.qtCurrencies.mockResolvedValue(new Map([[1, { currency: "CAD", assetCategory: "STK" }]]));
-    const r = await api().questrade.sync({ refreshToken: "pasted" });
+    await seedCred("questrade:u1", "stored");
+    const r = await api("u1").questrade.sync({ refreshToken: "pasted" });
     expect(r.newRefreshToken).toBe("rotated");
     expect(r.reconciliation.map((i) => i.kind)).toContain("unresolved-currency");
-    expect(await positions()).toEqual(["ibkr|U123|IBKR|1", "questrade|questrade:111|SHOP|2"]);
+    expect(await positions()).toEqual(["ibkr|U123|IBKR|1", "questrade|questrade:u1:111|SHOP|2"]);
   });
 
   it("a rejected token never reaches the snapshot or the error text", async () => {
-    await seedPosition("questrade", "questrade:111", "KEEP");
+    await seedPosition("questrade", "questrade:u1:111", "KEEP");
     net.qtExchange.mockRejectedValue(new Error("bad token pasted-secret"));
     await expect(api().questrade.sync({ refreshToken: "pasted-secret" })).rejects.toThrow(
       "Questrade sync failed unexpectedly.",
     );
-    expect(await positions()).toEqual(["questrade|questrade:111|KEEP|1"]);
+    expect(await positions()).toEqual(["questrade|questrade:u1:111|KEEP|1"]);
   });
 
   it("a saved-credential sync spends the stored token and stores the rotated one", async () => {
@@ -286,11 +287,11 @@ describe("questrade", () => {
 
   it("keeps the rotated token even when the data calls then fail", async () => {
     await seedCred("questrade:u1", "stored");
-    await seedPosition("questrade", "questrade:111", "KEEP");
+    await seedPosition("questrade", "questrade:u1:111", "KEEP");
     net.qtPositions.mockRejectedValue(new Error("down"));
     await expect(api("u1").questrade.sync()).rejects.toThrow("Questrade sync failed unexpectedly.");
     expect((await api("u1").questrade.exportCredentials()).refreshToken).toBe("rotated");
-    expect(await positions()).toEqual(["questrade|questrade:111|KEEP|1"]);
+    expect(await positions()).toEqual(["questrade|questrade:u1:111|KEEP|1"]);
   });
 
   it("asks to reconnect when the server key changed, without calling Questrade", async () => {
@@ -310,19 +311,20 @@ describe("questrade", () => {
     net.qtActivities
       .mockResolvedValueOnce([activity("Dividends", "SHOP", { currency: "CAD" }), activity("Trades", "SHOP")])
       .mockResolvedValueOnce([activity("Trades", "MSFT", { action: "Sell" }), activity("Dividends", "MSFT")]);
-    await api().questrade.sync({ refreshToken: "t" });
-    expect((await trades()).sort()).toEqual(["questrade:111|SHOP|2|USD", "questrade:222|MSFT|-2|USD"]);
+    await seedCred("questrade:u1", "stored");
+    await api("u1").questrade.sync();
+    expect((await trades()).sort()).toEqual(["questrade:u1:111|SHOP|2|USD", "questrade:u1:222|MSFT|-2|USD"]);
     const cash = await db.brokerCashFlow.findMany({ orderBy: [{ dateTime: "asc" }] });
     expect(cash.map((c) => `${c.broker}|${c.accountId}|${c.symbol}|${c.amount}|${c.currency}`).sort()).toEqual([
-      "questrade|questrade:111|SHOP|7|CAD", "questrade|questrade:222|MSFT|7|USD",
+      "questrade|questrade:u1:111|SHOP|7|CAD", "questrade|questrade:u1:222|MSFT|7|USD",
     ]);
   });
 
   it("an empty account list is an error, not an emptied snapshot", async () => {
-    await seedPosition("questrade", "questrade:111", "KEEP");
+    await seedPosition("questrade", "questrade:u1:111", "KEEP");
     net.qtAccounts.mockResolvedValue([]);
     await expect(api().questrade.sync({ refreshToken: "t" })).rejects.toThrow(/no accounts/);
-    expect(await positions()).toEqual(["questrade|questrade:111|KEEP|1"]);
+    expect(await positions()).toEqual(["questrade|questrade:u1:111|KEEP|1"]);
   });
 
   it("only the owner can export or clear a saved token", async () => {
@@ -334,24 +336,34 @@ describe("questrade", () => {
     expect(await api("u1").questrade.savedCredentials()).toEqual({ saved: false });
   });
 
-  // KNOWN BUG: rows are keyed "questrade:<account>" with no user id and
-  // status/analytics are public, so any visitor reads everyone's positions.
-  it.fails("a logged-out visitor cannot read synced positions", async () => {
-    await seedPosition("questrade", "questrade:111", "PRIVATE");
+  it("a logged-out visitor cannot read synced positions", async () => {
+    await seedPosition("questrade", "questrade:u1:111", "PRIVATE");
     expect((await api().questrade.status()).positions).toEqual([]);
   });
 
-  // KNOWN BUG: same missing user scope — one person's sync deletes another's.
-  it.fails("a second person's sync leaves the first person's rows alone", async () => {
+  it("a visitor's sync returns the positions and stores nothing", async () => {
+    await seedPosition("questrade", "questrade:u1:111", "KEEP");
+    net.qtPositions.mockResolvedValue([
+      { accountNumber: "111", symbol: "SHOP", symbolId: 1, openQuantity: 2, currentPrice: 10, currentMarketValue: 20 },
+    ]);
+    net.qtCurrencies.mockResolvedValue(new Map([[1, { currency: "CAD", assetCategory: "STK" }]]));
+    const r = await api().questrade.sync({ refreshToken: "pasted" });
+    expect(r).toMatchObject({ persisted: false, newRefreshToken: "rotated", positions: [{ symbol: "SHOP" }] });
+    expect(await positions()).toEqual(["questrade|questrade:u1:111|KEEP|1"]);
+  });
+
+  it("a second person's sync leaves the first person's rows alone", async () => {
     const pos = (n: string) => [
       { accountNumber: n, symbol: `S${n}`, symbolId: 1, openQuantity: 1, currentPrice: 1, currentMarketValue: 1 },
     ];
     net.qtCurrencies.mockResolvedValue(new Map([[1, { currency: "CAD", assetCategory: "STK" }]]));
     net.qtPositions.mockResolvedValueOnce(pos("111"));
-    await api().questrade.sync({ refreshToken: "first" });
+    await seedCred("questrade:u1", "first");
+    await seedCred("questrade:u2", "second");
+    await api("u1").questrade.sync();
     net.qtAccounts.mockResolvedValue([{ number: "222" }]);
     net.qtPositions.mockResolvedValueOnce(pos("222"));
-    await api().questrade.sync({ refreshToken: "second" });
+    await api("u2").questrade.sync();
     expect((await positions()).map((p) => p.split("|")[2])).toEqual(["S111", "S222"]);
   });
 });
@@ -406,15 +418,19 @@ describe("ibkr sync", () => {
     expect(net.backfill).not.toHaveBeenCalled();
   });
 
-  it("server mode replaces the IBKR rows and leaves other brokers'", async () => {
+  it("server mode replaces the user's IBKR rows and leaves everyone else's", async () => {
     process.env.IBKR_FLEX_TOKEN = "env-t";
     process.env.IBKR_FLEX_QUERY_ID = "env-q";
-    await seedPosition("ibkr", "U1", "OLD");
+    await seedPosition("ibkr", "ibkr:u1:U1", "OLD");
+    await seedPosition("ibkr", "ibkr:u2:U2", "THEIRS");
     await seedPosition("futu", "futu:u1:9", "FUTU");
     net.flex.mockResolvedValue(flexResult);
-    expect((await api().ibkr.sync()).persisted).toBe(true);
+    // The env account is the server owner's: a visitor never gets it.
+    await expect(api().ibkr.sync()).rejects.toThrow(/IBKR is not connected/);
+    expect(net.flex).not.toHaveBeenCalled();
+    expect((await api("u1").ibkr.sync()).persisted).toBe(true);
     expect(net.flex).toHaveBeenCalledWith("env-t", "env-q");
-    expect(await positions()).toEqual(["futu|futu:u1:9|FUTU|1", "ibkr|U1|AAPL|5"]);
+    expect(await positions()).toEqual(["futu|futu:u1:9|FUTU|1", "ibkr|ibkr:u1:U1|AAPL|5", "ibkr|ibkr:u2:U2|THEIRS|1"]);
   });
 
   it("a failed history window does not fail the main sync", async () => {

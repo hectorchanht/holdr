@@ -6,11 +6,13 @@ import type { D1Database } from "@cloudflare/workers-types";
 
 const MIGRATIONS = path.resolve(__dirname, "../../prisma/migrations");
 
-export function freshSqlite(): DatabaseSync {
+/** `users` get a User row each: every trade-log row must belong to one. */
+export function freshSqlite(...users: string[]): DatabaseSync {
   const db = new DatabaseSync(":memory:");
   for (const dir of readdirSync(MIGRATIONS).filter((d) => /^\d{14}_/.test(d)).sort()) {
     db.exec(readFileSync(path.join(MIGRATIONS, dir, "migration.sql"), "utf8"));
   }
+  for (const id of users) db.prepare(`INSERT INTO "User" ("id","email") VALUES (?,?)`).run(id, `${id}@example.com`);
   return db;
 }
 

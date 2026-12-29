@@ -110,6 +110,7 @@ import {
 } from "~/app/_components/locale";
 import { BackupButtons } from "~/app/_components/backup";
 import { ChoiceButton, FloatingButton } from "~/app/_components/buttons";
+import { SignedIn, useTrades } from "~/app/_components/signed-in";
 import {
   Button,
   CheckboxInput,
@@ -336,10 +337,7 @@ function HoldingsTable({
       void utils.portfolio.xirr.invalidate();
     },
   });
-  const txnsQuery = api.portfolio.transactions.useQuery(
-    { limit: 200 },
-    { staleTime: 60_000 },
-  );
+  const txnsQuery = useTrades(200);
   const delTxn = api.portfolio.deleteTransaction.useMutation({
     onSuccess: () => {
       void utils.portfolio.summary.invalidate();
@@ -1501,9 +1499,7 @@ type TxnFilter = "ALL" | "BUY" | "SELL";
 function TransactionList() {
   const money = useMoney();
   const utils = api.useUtils();
-  const { data, isLoading } = api.portfolio.transactions.useQuery({
-    limit: 200,
-  });
+  const { data, isLoading } = useTrades(200);
   const del = api.portfolio.deleteTransaction.useMutation({
     onSuccess: () => {
       void utils.portfolio.summary.invalidate();
@@ -1828,7 +1824,16 @@ function HeaderMenu() {
             </div>
             <div className="border-b border-zinc-300 dark:border-zinc-700/60 px-4 py-2.5">
               <div className="mb-1.5 text-xs uppercase tracking-wide text-zinc-500">Backup</div>
-              <BackupButtons />
+              {session ? (
+                <BackupButtons />
+              ) : (
+                <a
+                  href="/login"
+                  className="text-xs text-zinc-600 underline underline-offset-2 dark:text-zinc-400"
+                >
+                  Sign in to back up your trade log
+                </a>
+              )}
             </div>
             <div className="border-b border-zinc-300 dark:border-zinc-700/60 px-4 py-2.5">
               <div className="mb-1.5 text-xs uppercase tracking-wide text-zinc-500">Supporter</div>
@@ -2509,10 +2514,26 @@ function DashboardInner() {
           body = <ExchangeCards onPositions={setExchangePositions} />;
           break;
         case "log-txn":
-          body = <TransactionForm />;
+          body = (
+            <SignedIn
+              icon={Plus}
+              why="Your trades are kept in your account, visible only to you."
+              action="Sign in to log a trade"
+            >
+              <TransactionForm />
+            </SignedIn>
+          );
           break;
         case "txns":
-          body = <TransactionList />;
+          body = (
+            <SignedIn
+              icon={Receipt}
+              why="Your trade log is private to your account."
+              action="Sign in to see your trades"
+            >
+              <TransactionList />
+            </SignedIn>
+          );
           break;
       }
       return (

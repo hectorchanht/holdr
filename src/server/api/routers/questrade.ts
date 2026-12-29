@@ -23,6 +23,7 @@ import {
   type CashFlowLike,
   type TradeLike,
 } from "~/server/ibkr-analytics";
+import { accountPrefix, ownRows } from "~/server/broker-rows";
 import { decryptCredentials, encryptCredentials } from "~/server/crypto";
 import type { AppDb } from "~/server/db";
 
@@ -31,9 +32,10 @@ import type { AppDb } from "~/server/db";
  *
  * Storage design (no D1 migration needed):
  * - Positions/trades/cash flows share the Broker* tables with IBKR. Rows
- *   are namespaced by accountId prefix "questrade:<number>" and every
- *   read/write filters or deletes by that prefix, so the two brokers can
- *   never clobber each other.
+ *   are namespaced by accountId prefix "questrade:<userId>:<number>" and
+ *   every read/write filters or deletes by that prefix, so neither two
+ *   brokers nor two users can see or clobber each other. A sync without a
+ *   session returns its data to the browser and stores nothing.
  * - Refresh tokens rotate on EVERY exchange, so env secrets can't work.
  *   They are stored AES-GCM encrypted in the existing BrokerCredential
  *   table under a namespaced key "questrade:<userId>" (IBKR uses the bare
@@ -45,7 +47,6 @@ import type { AppDb } from "~/server/db";
  */
 
 export const QT_PREFIX = "questrade:";
-const qtAccountId = (n: string) => `${QT_PREFIX}${n}`;
 const qtCredKey = (userId: string) => `${QT_PREFIX}${userId}`;
 
 const SETUP_HINT =
@@ -80,9 +81,9 @@ interface QtSyncBalance extends QtBalance {
   accountNumber: string;
 }
 
-/** Delete only this broker's rows (the D1 adapter implements it; the local
+/** Delete only this user's Questrade rows (the D1 adapter implements it; the local
  *  Prisma fallback does not — broker syncs need the D1 binding). */
-async function deleteQuestradeRows(db: AppDb): Promise<void> {
+async function deleteQuestradeRows(db: AppDb, userId: string): Promise<void> {
   const bp = db.brokerPosition;
   const bt = db.brokerTrade;
   const bc = db.brokerCashFlow;
@@ -92,14 +93,12 @@ async function deleteQuestradeRows(db: AppDb): Promise<void> {
       message: "Questrade sync needs the D1 database binding (not available in this runtime).",
     });
   }
+  const prefix = accountPrefix("questrade", userId);
   // Bound calls — the methods stay attached to their table objects.
-  await bp.deleteForBroker("questrade", QT_PREFIX);
-  await bt.deleteForBroker("questrade", QT_PREFIX);
-  await bc.deleteForBroker("questrade", QT_PREFIX);
+  await bp.deleteForBroker("questrade", prefix);
+  await bt.deleteForBroker("questrade", prefix);
+  await bc.deleteForBroker("questrade", prefix);
 }
-
-const qtRows = <T extends { broker: string }>(rows: T[]): T[] =>
-  rows.filter((r) => r.broker === "questrade");
 
 function errMessage(e: unknown): string {
   // Never leak tokens into error messages.
@@ -112,8 +111,10 @@ export const questradeRouter = createTRPCRouter({
     const saved = userId
       ? await ctx.db.brokerCredential.findUnique({ where: { userId: qtCredKey(userId) } })
       : null;
-    const rows = qtRows(
+    const rows = ownRows(
       await ctx.db.brokerPosition.findMany({ orderBy: [{ symbol: "asc" }] }),
+      "questrade",
+      userId,
     );
     const lastSyncedAt = rows.reduce<Date | null>(
       (max, r) => (max == null || r.syncedAt > max ? r.syncedAt : max),
@@ -125,7 +126,7 @@ export const questradeRouter = createTRPCRouter({
       lastSyncedAt,
       positions: rows.map((r) => ({
         id: r.id,
-        accountNumber: r.accountId.slice(QT_PREFIX.length),
+        accountNumber: userId ? r.accountId.slice(accountPrefix("questrade", userId).length) : "",
         symbol: r.symbol,
         description: r.description,
         assetCategory: r.assetCategory,
@@ -305,56 +306,60 @@ export const questradeRouter = createTRPCRouter({
       }
     }
 
-    // Persist: replace only this broker's rows. Positions without a resolved
+    // Persist: replace only this user's Questrade rows; a visitor's sync stores
+    // nothing. Positions without a resolved
     // currency are kept out of the tables (they'd poison currency math) but
     // stay visible in the response + reconciliation.
-    await deleteQuestradeRows(ctx.db);
-    const storable = positions.filter(
-      (p): p is QtSyncPosition & { currency: string } => p.currency !== null,
-    );
-    if (storable.length > 0) {
-      await ctx.db.brokerPosition.createMany({
-        data: storable.map((p) => ({
-          broker: "questrade",
-          accountId: qtAccountId(p.accountNumber),
-          symbol: p.symbol,
-          description: null,
-          assetCategory: p.assetCategory,
-          currency: p.currency,
-          quantity: p.quantity,
-          markPrice: p.currentPrice,
-        })),
-      });
-    }
-    if (tradeLikes.length > 0) {
-      await ctx.db.brokerTrade.createMany({
-        data: tradeLikes.map((t, i) => ({
-          broker: "questrade",
-          accountId: qtAccountId(tradeAccounts[i] ?? ""),
-          symbol: t.symbol,
-          description: null,
-          assetCategory: "STK",
-          currency: t.currency ?? "CAD",
-          tradeDate: t.tradeDate,
-          quantity: t.quantity,
-          tradePrice: t.tradePrice,
-          commission: t.commission,
-        })),
-      });
-    }
-    if (cashLikes.length > 0) {
-      await ctx.db.brokerCashFlow.createMany({
-        data: cashLikes.map((c, i) => ({
-          broker: "questrade",
-          accountId: qtAccountId(cashAccounts[i] ?? ""),
-          symbol: c.symbol,
-          description: null,
-          currency: c.currency ?? "CAD",
-          dateTime: c.dateTime,
-          amount: c.amount,
-          type: c.type,
-        })),
-      });
+    if (userId) {
+      const prefix = accountPrefix("questrade", userId);
+      await deleteQuestradeRows(ctx.db, userId);
+      const storable = positions.filter(
+        (p): p is QtSyncPosition & { currency: string } => p.currency !== null,
+      );
+      if (storable.length > 0) {
+        await ctx.db.brokerPosition.createMany({
+          data: storable.map((p) => ({
+            broker: "questrade",
+            accountId: prefix + p.accountNumber,
+            symbol: p.symbol,
+            description: null,
+            assetCategory: p.assetCategory,
+            currency: p.currency,
+            quantity: p.quantity,
+            markPrice: p.currentPrice,
+          })),
+        });
+      }
+      if (tradeLikes.length > 0) {
+        await ctx.db.brokerTrade.createMany({
+          data: tradeLikes.map((t, i) => ({
+            broker: "questrade",
+            accountId: prefix + (tradeAccounts[i] ?? ""),
+            symbol: t.symbol,
+            description: null,
+            assetCategory: "STK",
+            currency: t.currency ?? "CAD",
+            tradeDate: t.tradeDate,
+            quantity: t.quantity,
+            tradePrice: t.tradePrice,
+            commission: t.commission,
+          })),
+        });
+      }
+      if (cashLikes.length > 0) {
+        await ctx.db.brokerCashFlow.createMany({
+          data: cashLikes.map((c, i) => ({
+            broker: "questrade",
+            accountId: prefix + (cashAccounts[i] ?? ""),
+            symbol: c.symbol,
+            description: null,
+            currency: c.currency ?? "CAD",
+            dateTime: c.dateTime,
+            amount: c.amount,
+            type: c.type,
+          })),
+        });
+      }
     }
 
     if (reconciliation.length > 0) {
@@ -367,7 +372,7 @@ export const questradeRouter = createTRPCRouter({
     const analytics = await computeAnalytics(tradeLikes, cashLikes);
 
     return {
-      persisted: true,
+      persisted: userId != null,
       positions,
       balances,
       reconciliation,
@@ -448,14 +453,19 @@ export const questradeRouter = createTRPCRouter({
     return { cleared: true };
   }),
 
-  /** Analytics over this broker's synced trades/cash flows (native currency
+  /** Analytics over the caller's synced trades/cash flows (native currency
    *  → USD via explicit FX rates, same as IBKR). */
   analytics: publicProcedure.query(async ({ ctx }) => {
-    const trades = qtRows(
+    const userId = ctx.session?.user?.id;
+    const trades = ownRows(
       await ctx.db.brokerTrade.findMany({ orderBy: [{ tradeDate: "desc" }] }),
+      "questrade",
+      userId,
     );
-    const cashFlows = qtRows(
+    const cashFlows = ownRows(
       await ctx.db.brokerCashFlow.findMany({ orderBy: [{ dateTime: "desc" }] }),
+      "questrade",
+      userId,
     );
     return computeAnalytics(trades, cashFlows);
   }),

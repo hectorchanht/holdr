@@ -7,7 +7,7 @@
 全部集於一個深色、適合手機使用的 dashboard。
 
 以 [T3 stack](https://create.t3.gg/) 建成：Next.js + tRPC + Prisma +
-Tailwind。不需 API key，不需付費服務，亦不強制登入。
+Tailwind。不需 API key，不需付費服務。登入後可保存交易紀錄，訪客亦可瀏覽。
 
 ## 功能
 
@@ -60,12 +60,12 @@ npm run dev
 | --- | --- | --- |
 | `DATABASE_URL` | 是 | 本機開發用 `file:./db.sqlite`；hosted 環境可用任何 Prisma 支援的 URL |
 | `NEXTAUTH_SECRET` | 只限 prod | `openssl rand -base64 32` |
-| `NEXTAUTH_URL` | 否 | 只在啟用登入時需要 |
-| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | 否 | 登入 provider；沒有它，投資組合一樣可用 |
+| `NEXTAUTH_URL` | 否 | 網站本身 URL，用於登入連結 |
+| `DISCORD_CLIENT_ID` / `DISCORD_CLIENT_SECRET` | 否 | 另一個登入 provider，與 email 連結並存 |
 
-登入是**可選**的：投資組合是單一用戶 app，不需要登入。
-NextAuth 仍然接好，日後如要 hosted 多用戶設定，
-可以再加 provider。
+交易紀錄（transactions、holdings、每日 snapshot、backup）屬於**已登入用戶**：
+每一行都有 user id，其他人不能讀取或修改。訪客只見空白 dashboard，
+仍可在自己的瀏覽器連接券商。此規則由 `src/server/ledger-owner.test.ts` 看守。
 
 ## Scripts
 
@@ -94,7 +94,7 @@ src/
       portfolio.ts     # tRPC：summary、quote、transactions、record/delete
     market.ts          # server 端報價擷取（Yahoo + Stooq，有 cache）
     db.ts              # Prisma client
-    auth.ts            # NextAuth（可選，不強制登入）
+    auth.ts            # NextAuth（交易紀錄需要登入）
   trpc/                # tRPC client/server helper
 ```
 
@@ -135,8 +135,8 @@ Dashboard 有一張 **Interactive Brokers** 卡，經 IBKR 的 **Flex Web Servic
 query ID 一次，瀏覽器便會記住（localStorage）。當 cache 資料過時，
 app 會在頁面載入時自動 sync（「self update」）。你的
 token 只在 sync 時傳送給 IBKR，絕不儲存在 server。
-如果 server *已經*設定帳戶（見下面的 env 變數），則所有人
-看到的都是該份共用 snapshot。
+如果 server *已經*設定帳戶（見下面的 env 變數），則已登入
+用戶可將其 sync 至自己帳戶；訪客不可。
 
 在 Client Portal 的一次性設定（每位用戶）：
 

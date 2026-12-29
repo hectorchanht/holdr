@@ -2,6 +2,7 @@ import { TRPCError } from "@trpc/server";
 
 import type { AppDb } from "~/server/db";
 import type { LedgerSource } from "~/server/d1db";
+import { ownRows } from "~/server/broker-rows";
 import { isForexSymbol } from "~/server/currency";
 
 /**
@@ -75,16 +76,17 @@ export interface ImportStats {
  * Recompute one platform's holding of a symbol from that platform's own
  * transaction rows. Manual and IBKR rows are separate sub-ledgers (canon
  * Dawn-App-Playbook §A): a manual buy never offsets an IBKR sell, and the
- * Holding row is keyed by (source, symbol). Views join the platforms
+ * Holding row is keyed by (userId, source, symbol). Views join the platforms
  * explicitly (buildSummary), never here.
  */
 export async function recomputeHolding(
   tx: AppDb,
+  userId: string,
   source: LedgerSource,
   symbol: string,
 ) {
   const txns = await tx.transaction.findMany({
-    where: { symbol, source },
+    where: { userId, symbol, source },
     orderBy: [{ executedAt: "asc" }, { externalId: "asc" }, { id: "asc" }],
   });
 
@@ -108,12 +110,12 @@ export async function recomputeHolding(
   }
 
   if (quantity <= 1e-9) {
-    await tx.holding.deleteMany({ where: { symbol, source } });
+    await tx.holding.deleteMany({ where: { userId, symbol, source } });
   } else {
     await tx.holding.upsert({
-      where: { source_symbol: { source, symbol } },
+      where: { userId_source_symbol: { userId, source, symbol } },
       update: { quantity, avgCost: costBasis / quantity },
-      create: { source, symbol, quantity, avgCost: costBasis / quantity },
+      create: { userId, source, symbol, quantity, avgCost: costBasis / quantity },
     });
   }
 }
@@ -233,7 +235,7 @@ function detectSplit(
 }
 
 /**
- * Upsert IBKR trades into the Transaction log and recompute affected
+ * Upsert IBKR trades into one user's Transaction log and recompute affected
  * holdings. Safe to call on every sync — already-imported trades are
  * skipped via externalId.
  *
@@ -244,6 +246,7 @@ function detectSplit(
  */
 export async function importIbkrTrades(
   db: AppDb,
+  userId: string,
   trades: IbkrTradeInput[],
   positions: IbkrPositionInput[] = [],
 ): Promise<ImportStats> {
@@ -263,7 +266,7 @@ export async function importIbkrTrades(
   // User-deleted trades stay deleted: the tombstone table records every
   // deleteTransaction/deleteHolding, so the next auto-sync can't resurrect
   // the rows (the classic "my trashed tx keeps coming back" bug).
-  const tombstones = await db.deletedTransaction.findMany();
+  const tombstones = await db.deletedTransaction.findMany({ where: { userId } });
   const tombstonedKeys = new Set(
     tombstones
       .filter((t) => t.source === "ibkr")
@@ -296,7 +299,7 @@ export async function importIbkrTrades(
     // platform and never take part in reconciliation, oversell checks or
     // cost basis here (canon Dawn-App-Playbook §A).
     let existing = await db.transaction.findMany({
-      where: { symbol, source: "ibkr" },
+      where: { userId, symbol, source: "ibkr" },
       orderBy: [{ executedAt: "asc" }, { externalId: "asc" }, { id: "asc" }],
     });
     const pos = posBySymbol.get(symbol);
@@ -310,7 +313,7 @@ export async function importIbkrTrades(
       const qtyMismatch = Math.abs(qb - pos.quantity) / pos.quantity > QTY_TOL;
       if (qtyMismatch && detectSplit(qb, bb, pos) != null) {
         for (const r of existing) {
-          await db.transaction.delete({ where: { id: r.id } });
+          await db.transaction.delete({ where: { id: r.id, userId } });
         }
         stats.repairedSymbols.push(symbol);
         existing = [];
@@ -397,7 +400,7 @@ export async function importIbkrTrades(
     if (toConsider.length === 0) {
       // Nothing new, but a repair may have removed rows — recompute.
       if (stats.repairedSymbols.includes(symbol)) {
-        await recomputeHolding(db, "ibkr", symbol);
+        await recomputeHolding(db, userId, "ibkr", symbol);
         if (!stats.symbols.includes(symbol)) stats.symbols.push(symbol);
       }
       continue;
@@ -459,6 +462,7 @@ export async function importIbkrTrades(
     for (const c of toInsert) {
       await db.transaction.create({
         data: {
+          userId,
           symbol,
           type: c.type,
           quantity: c.quantity,
@@ -474,7 +478,7 @@ export async function importIbkrTrades(
     }
     if (toInsert.length > 0 || stats.repairedSymbols.includes(symbol)) {
       // Cannot throw: the simulation above validated the same order.
-      await recomputeHolding(db, "ibkr", symbol);
+      await recomputeHolding(db, userId, "ibkr", symbol);
       if (!stats.symbols.includes(symbol)) stats.symbols.push(symbol);
     }
   }
@@ -715,7 +719,8 @@ export function mergeCurveLegs(
 }
 
 /**
- * Full curve legs: Transaction log + Flex trades + opening balances.
+ * Full curve legs of one user: Transaction log + Flex trades + opening
+ * balances. A visitor without a session has none.
  *
  * `onlySources` (e.g. `["manual", "ibkr"]`) restricts the legs to those
  * sources — used to keep performance numbers consistent with the platforms
@@ -725,10 +730,12 @@ export function mergeCurveLegs(
  */
 export async function curveTradeLegs(
   db: AppDb,
+  userId: string | undefined,
   onlySources?: string[],
 ): Promise<{ legs: CurveLeg[]; stats: CurveLegStats }> {
+  if (!userId) return mergeCurveLegs([], []);
   const [txns, brokerTrades, brokerPositions] = await Promise.all([
-    db.transaction.findMany({ orderBy: [{ executedAt: "asc" }] }),
+    db.transaction.findMany({ where: { userId }, orderBy: [{ executedAt: "asc" }] }),
     db.brokerTrade.findMany({ orderBy: [{ tradeDate: "asc" }] }),
     db.brokerPosition.findMany({ orderBy: [{ symbol: "asc" }] }),
   ]);
@@ -736,8 +743,8 @@ export async function curveTradeLegs(
   // tables also hold other brokers' snapshots, which carry no "ibkr" legs.
   const merged = mergeCurveLegs(
     txns,
-    brokerTrades.filter((r) => r.broker === "ibkr"),
-    brokerPositions.filter((r) => r.broker === "ibkr"),
+    ownRows(brokerTrades, "ibkr", userId),
+    ownRows(brokerPositions, "ibkr", userId),
   );
   if (!onlySources || onlySources.length === 0) return merged;
   const allow = new Set(onlySources.map((s) => s.trim().toLowerCase()));
