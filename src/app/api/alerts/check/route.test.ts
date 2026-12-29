@@ -103,6 +103,13 @@ describe("GET /api/alerts/check", () => {
     });
   });
 
+  it.each([[342.6000061035156, "$342.6"], [0.00001234, "$0.00001234"]])("shows the price %d as %s", async (price, shown) => {
+    await add("X", 0, "above");
+    quote({ X: price });
+    await run();
+    expect((h.sendEmail.mock.calls[0]![0] as { text: string }).text).toContain(`X is now ${shown} —`);
+  });
+
   it("reports a mail failure and still checks the other alerts", async () => {
     await add("AAPL", 100, "above");
     await add("MSFT", 100, "above");

@@ -28,6 +28,10 @@ function getCronKey(): string | null {
 
 const curSym = (symbol: string) => (inferCurrency(symbol) === "HKD" ? "HK$" : "$");
 
+/** Quotes arrive as floats (342.6000061035156); coins under a dollar need more digits. */
+const showPrice = (px: number) =>
+  px.toLocaleString("en-US", { maximumFractionDigits: Math.abs(px) < 1 ? 8 : 2 });
+
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
@@ -71,6 +75,7 @@ export async function GET(req: Request) {
       data: { active: false, triggeredAt: new Date() },
     });
     const cs = curSym(a.symbol);
+    const now = `${cs}${showPrice(px)}`;
     const verb = a.direction === "above" ? "hit" : "dropped to";
     const subject = `🔔 ${a.symbol} ${verb} ${cs}${a.targetPrice}`;
     try {
@@ -79,12 +84,12 @@ export async function GET(req: Request) {
         subject,
         text:
           `Holdr price alert\n\n` +
-          `${a.symbol} is now ${cs}${px} — it ${verb} your ${cs}${a.targetPrice} target.\n\n` +
+          `${a.symbol} is now ${now} — it ${verb} your ${cs}${a.targetPrice} target.\n\n` +
           `View your portfolio: https://holdr.lol`,
         html:
           `<div style="font-family:sans-serif;max-width:480px;margin:0 auto">` +
           `<h2>🔔 ${esc(a.symbol)} ${verb} ${esc(cs)}${a.targetPrice}</h2>` +
-          `<p>Now <b>${esc(cs)}${px}</b> (your target: ${esc(cs)}${a.targetPrice}).</p>` +
+          `<p>Now <b>${esc(now)}</b> (your target: ${esc(cs)}${a.targetPrice}).</p>` +
           `<p><a href="https://holdr.lol" style="display:inline-block;padding:10px 20px;background:#059669;color:#fff;text-decoration:none;border-radius:8px">Open Holdr</a></p>` +
           `</div>`,
       });
@@ -100,7 +105,7 @@ export async function GET(req: Request) {
     for (const sub of subs) {
       const result = await sendPush(sub, {
         title: subject,
-        body: `Now ${cs}${px} (your target: ${cs}${a.targetPrice})`,
+        body: `Now ${now} (your target: ${cs}${a.targetPrice})`,
         url: "https://holdr.lol/",
       });
       if (result === "sent") pushed++;
