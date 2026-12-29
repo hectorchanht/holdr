@@ -19,8 +19,9 @@ import { ibkrRouter } from "./api/routers/ibkr";
 import { longbridgeRouter } from "./api/routers/longbridge";
 import { questradeRouter } from "./api/routers/questrade";
 import { webullRouter } from "./api/routers/webull";
-import { createCallerFactory, createTRPCRouter } from "./api/trpc";
+import { createTRPCRouter } from "./api/trpc";
 import { createD1Db, type AppDb } from "./d1db";
+import { callAs } from "./router.test-util";
 import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 const router = createTRPCRouter({
@@ -29,12 +30,7 @@ const router = createTRPCRouter({
 type Broker = "webull" | "longbridge" | "questrade" | "ibkr";
 
 let db: AppDb;
-const api = (userId?: string) =>
-  createCallerFactory(router)({
-    db,
-    session: userId ? { user: { id: userId }, expires: "2099-01-01" } : null,
-    headers: new Headers(),
-  } as never);
+const api = (userId?: string) => callAs(router, db, userId);
 /** One closed trade (and its commission) plus one dividend for an account. */
 const seed = async (broker: Broker, accountId: string, realizedPnl: number, currency = "USD") => {
   await db.brokerTrade.createMany({

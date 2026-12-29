@@ -18,6 +18,7 @@ import {
 } from "~/server/ibkr-analytics";
 import { decryptCredentials, encryptCredentials } from "~/server/crypto";
 import type { AppDb } from "~/server/db";
+import { deleteOwnRows, ownActivity, ownPositions } from "~/server/broker-rows";
 
 /**
  * Read-only Longbridge (長橋證券) integration.
@@ -46,7 +47,6 @@ import type { AppDb } from "~/server/db";
 export const LB_PREFIX = "longbridge:";
 /** Per-user namespacing: rows are NEVER shared across users. */
 const lbAccountId = (userId: string, channel: string) => `${LB_PREFIX}${userId}:${channel}`;
-const lbUserPrefix = (userId: string) => `${LB_PREFIX}${userId}:`;
 const lbCredKey = (userId: string) => `${LB_PREFIX}${userId}`;
 
 const SETUP_HINT =
@@ -112,27 +112,6 @@ function parseStoredCredentials(json: string): LbCredentials {
   return { appKey: r.appKey, appSecret: r.appSecret, accessToken: r.accessToken };
 }
 
-/** Delete only THIS USER's Longbridge rows (the D1 adapter implements it;
- *  the local Prisma fallback does not — broker syncs need the D1 binding). */
-async function deleteLongbridgeRows(db: AppDb, userPrefix: string): Promise<void> {
-  const bp = db.brokerPosition;
-  const bt = db.brokerTrade;
-  const bc = db.brokerCashFlow;
-  if (!bp.deleteForBroker || !bt.deleteForBroker || !bc.deleteForBroker) {
-    throw new TRPCError({
-      code: "INTERNAL_SERVER_ERROR",
-      message: "Longbridge sync needs the D1 database binding (not available in this runtime).",
-    });
-  }
-  // Bound calls — the methods stay attached to their table objects.
-  await bp.deleteForBroker("longbridge", userPrefix);
-  await bt.deleteForBroker("longbridge", userPrefix);
-  await bc.deleteForBroker("longbridge", userPrefix);
-}
-
-const lbRows = <T extends { broker: string; accountId: string }>(rows: T[], userPrefix: string): T[] =>
-  rows.filter((r) => r.broker === "longbridge" && r.accountId.startsWith(userPrefix));
-
 function errMessage(e: unknown): string {
   // Never leak credentials into error messages.
   return e instanceof LongbridgeError ? e.message : "Longbridge sync failed unexpectedly.";
@@ -141,41 +120,12 @@ function errMessage(e: unknown): string {
 export const longbridgeRouter = createTRPCRouter({
   status: publicProcedure.query(async ({ ctx }) => {
     const userId = ctx.session?.user?.id;
-    // Rows are namespaced per user — logged-out visitors see nothing.
-    if (!userId) {
-      return {
-        configured: false,
-        positionCount: 0,
-        lastSyncedAt: null,
-        positions: [],
-      };
-    }
-    const userPrefix = lbUserPrefix(userId);
-    const saved = await ctx.db.brokerCredential.findUnique({
-      where: { userId: lbCredKey(userId) },
-    });
-    const rows = lbRows(
-      await ctx.db.brokerPosition.findMany({ orderBy: [{ symbol: "asc" }] }),
-      userPrefix,
-    );
-    const lastSyncedAt = rows.reduce<Date | null>(
-      (max, r) => (max == null || r.syncedAt > max ? r.syncedAt : max),
-      null,
-    );
+    const saved = userId
+      ? await ctx.db.brokerCredential.findUnique({ where: { userId: lbCredKey(userId) } })
+      : null;
     return {
       configured: saved != null,
-      positionCount: rows.length,
-      lastSyncedAt,
-      positions: rows.map((r) => ({
-        id: r.id,
-        accountNumber: r.accountId.slice(userPrefix.length),
-        symbol: r.symbol,
-        description: r.description,
-        assetCategory: r.assetCategory,
-        currency: r.currency,
-        quantity: r.quantity,
-        markPrice: r.markPrice,
-      })),
+      ...(await ownPositions(ctx.db, "longbridge", userId)),
     };
   }),
 
@@ -256,8 +206,7 @@ export const longbridgeRouter = createTRPCRouter({
     const channels = [...new Set(positions.map((p) => p.accountChannel))];
     const fallbackChannel = channels.length === 1 ? channels[0]! : "orders";
     if (persisted && userId) {
-      const userPrefix = lbUserPrefix(userId);
-      await deleteLongbridgeRows(ctx.db, userPrefix);
+      await deleteOwnRows(ctx.db, "longbridge", userId);
       // Positions without a resolved currency are kept out of the tables
       // (they'd poison currency math) but stay visible in the response.
       const storable = positions.filter(
@@ -366,7 +315,7 @@ export const longbridgeRouter = createTRPCRouter({
     if (row) {
       await ctx.db.brokerCredential.delete({ where: { userId: key } });
     }
-    await deleteLongbridgeRows(ctx.db, lbUserPrefix(userId));
+    await deleteOwnRows(ctx.db, "longbridge", userId);
     return { cleared: true };
   }),
 
@@ -374,16 +323,7 @@ export const longbridgeRouter = createTRPCRouter({
    *  explicit FX rates, same as IBKR/Questrade). */
   analytics: publicProcedure.query(async ({ ctx }) => {
     const userId = ctx.session?.user?.id;
-    if (!userId) return computeAnalytics([], []);
-    const userPrefix = lbUserPrefix(userId);
-    const trades = lbRows(
-      await ctx.db.brokerTrade.findMany({ orderBy: [{ tradeDate: "desc" }] }),
-      userPrefix,
-    );
-    const cashFlows = lbRows(
-      await ctx.db.brokerCashFlow.findMany({ orderBy: [{ dateTime: "desc" }] }),
-      userPrefix,
-    );
+    const { trades, cashFlows } = await ownActivity(ctx.db, "longbridge", userId);
     return computeAnalytics(trades, cashFlows);
   }),
 });

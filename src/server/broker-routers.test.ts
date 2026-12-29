@@ -49,11 +49,12 @@ import { ibkrRouter } from "./api/routers/ibkr";
 import { longbridgeRouter } from "./api/routers/longbridge";
 import { questradeRouter } from "./api/routers/questrade";
 import { webullRouter } from "./api/routers/webull";
-import { createCallerFactory, createTRPCRouter } from "./api/trpc";
+import { createTRPCRouter } from "./api/trpc";
 import { encryptCredentials } from "./crypto";
 import { createD1Db, type AppDb } from "./d1db";
 import { sha256Hex } from "./futu";
 import { FlexError } from "./ibkr";
+import { callAs } from "./router.test-util";
 import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 const router = createTRPCRouter({
@@ -63,12 +64,7 @@ const router = createTRPCRouter({
 
 let sqlite: DatabaseSync;
 let db: AppDb;
-const api = (userId?: string) =>
-  createCallerFactory(router)({
-    db,
-    session: userId ? { user: { id: userId, email: `${userId}@example.com` }, expires: "2099-01-01" } : null,
-    headers: new Headers(),
-  } as never);
+const api = (userId?: string) => callAs(router, db, userId);
 
 /** Seed a saved credential directly. FK checks are off for this one insert:
  *  "<broker>:<userId>" keys cannot be saved normally (see KNOWN BUG below). */
@@ -101,8 +97,7 @@ beforeEach(() => {
   delete process.env.IBKR_FLEX_TOKEN;
   delete process.env.IBKR_FLEX_QUERY_ID;
   delete process.env.IBKR_FLEX_USER_EMAIL;
-  sqlite = freshSqlite();
-  sqlite.exec(`INSERT INTO "User" ("id","email") VALUES ('u1','u1@example.com'),('u2','u2@example.com')`);
+  sqlite = freshSqlite("u1", "u2");
   db = createD1Db(d1Shim(sqlite));
   for (const f of Object.values(net)) f.mockReset();
   vi.spyOn(console, "log").mockImplementation(() => undefined);

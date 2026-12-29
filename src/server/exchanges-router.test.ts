@@ -21,19 +21,14 @@ vi.mock("~/server/toppicks/holdr", () => ({
 }));
 
 import { exchangesRouter } from "./api/routers/exchanges";
-import { createCallerFactory } from "./api/trpc";
 import { createD1Db, type AppDb } from "./d1db";
 import { ExchangeError } from "./exchanges";
+import { callAs } from "./router.test-util";
 import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 let sqlite: DatabaseSync;
 let db: AppDb;
-const api = (userId?: string) =>
-  createCallerFactory(exchangesRouter)({
-    db,
-    session: userId ? { user: { id: userId }, expires: "2099-01-01" } : null,
-    headers: new Headers(),
-  } as never);
+const api = (userId?: string) => callAs(exchangesRouter, db, userId);
 
 const KEYS = { exchange: "coinbase", apiKey: "key-ABCD", apiSecret: "s3cret" } as const;
 const rows = async (userId: string, exchange: "coinbase" | "binance" = "coinbase") =>
@@ -41,8 +36,7 @@ const rows = async (userId: string, exchange: "coinbase" | "binance" = "coinbase
 
 beforeEach(() => {
   process.env.CREDENTIALS_KEY = Buffer.alloc(32, 7).toString("base64");
-  sqlite = freshSqlite();
-  sqlite.exec(`INSERT INTO "User" ("id","email") VALUES ('u1','u1@example.com'),('u2','u2@example.com')`);
+  sqlite = freshSqlite("u1", "u2");
   db = createD1Db(d1Shim(sqlite));
   net.balances.mockReset().mockResolvedValue([
     { asset: "BTC", quantity: "0.05" },

@@ -15,6 +15,7 @@ import {
 import { computeAnalytics } from "~/server/ibkr-analytics";
 import { decryptCredentials, encryptCredentials } from "~/server/crypto";
 import type { AppDb } from "~/server/db";
+import { deleteOwnRows, ownActivity, ownPositions } from "~/server/broker-rows";
 
 /**
  * Read-only Webull integration.
@@ -38,7 +39,6 @@ import type { AppDb } from "~/server/db";
 export const WB_PREFIX = "webull:";
 /** Per-user namespacing: rows are NEVER shared across users. */
 const wbAccountId = (userId: string, id: string) => `${WB_PREFIX}${userId}:${id}`;
-const wbUserPrefix = (userId: string) => `${WB_PREFIX}${userId}:`;
 const wbCredKey = (userId: string) => `${WB_PREFIX}${userId}`;
 
 const SETUP_HINT =
@@ -73,27 +73,6 @@ interface WbSyncBalance {
   marketValue: number | null;
   netLiquidation: number | null;
 }
-
-/** Delete only THIS USER's Webull rows (the D1 adapter implements it; the
- *  local Prisma fallback does not — broker syncs need the D1 binding). */
-async function deleteWebullRows(db: AppDb, userPrefix: string): Promise<void> {
-  const bp = db.brokerPosition;
-  const bt = db.brokerTrade;
-  const bc = db.brokerCashFlow;
-  if (!bp.deleteForBroker || !bt.deleteForBroker || !bc.deleteForBroker) {
-    throw new TRPCError({
-      code: "INTERNAL_SERVER_ERROR",
-      message: "Webull sync needs the D1 database binding (not available in this runtime).",
-    });
-  }
-  // Bound calls — the methods stay attached to their table objects.
-  await bp.deleteForBroker("webull", userPrefix);
-  await bt.deleteForBroker("webull", userPrefix);
-  await bc.deleteForBroker("webull", userPrefix);
-}
-
-const wbRows = <T extends { broker: string; accountId: string }>(rows: T[], userPrefix: string): T[] =>
-  rows.filter((r) => r.broker === "webull" && r.accountId.startsWith(userPrefix));
 
 function errMessage(e: unknown): string {
   // Never leak credentials into error messages.
@@ -176,41 +155,12 @@ async function resolveCreds(
 export const webullRouter = createTRPCRouter({
   status: publicProcedure.query(async ({ ctx }) => {
     const userId = ctx.session?.user?.id;
-    // Rows are namespaced per user — logged-out visitors see nothing.
-    if (!userId) {
-      return {
-        configured: false,
-        positionCount: 0,
-        lastSyncedAt: null,
-        positions: [],
-      };
-    }
-    const userPrefix = wbUserPrefix(userId);
-    const saved = await ctx.db.brokerCredential.findUnique({
-      where: { userId: wbCredKey(userId) },
-    });
-    const rows = wbRows(
-      await ctx.db.brokerPosition.findMany({ orderBy: [{ symbol: "asc" }] }),
-      userPrefix,
-    );
-    const lastSyncedAt = rows.reduce<Date | null>(
-      (max, r) => (max == null || r.syncedAt > max ? r.syncedAt : max),
-      null,
-    );
+    const saved = userId
+      ? await ctx.db.brokerCredential.findUnique({ where: { userId: wbCredKey(userId) } })
+      : null;
     return {
       configured: saved != null,
-      positionCount: rows.length,
-      lastSyncedAt,
-      positions: rows.map((r) => ({
-        id: r.id,
-        accountNumber: r.accountId.slice(userPrefix.length),
-        symbol: r.symbol,
-        description: r.description,
-        assetCategory: r.assetCategory,
-        currency: r.currency,
-        quantity: r.quantity,
-        markPrice: r.markPrice,
-      })),
+      ...(await ownPositions(ctx.db, "webull", userId)),
     };
   }),
 
@@ -268,8 +218,7 @@ export const webullRouter = createTRPCRouter({
     // touching the database — one user's sync can never wipe another's rows.
     const persisted = !transient && userId != null;
     if (persisted && userId) {
-      const userPrefix = wbUserPrefix(userId);
-      await deleteWebullRows(ctx.db, userPrefix);
+      await deleteOwnRows(ctx.db, "webull", userId);
       const syncPositions: WbSyncPosition[] = positions.map((p) => ({
         symbol: normalizeWebullSymbol(p.symbol),
         quantity: p.quantity,
@@ -397,7 +346,7 @@ export const webullRouter = createTRPCRouter({
     if (row) {
       await ctx.db.brokerCredential.delete({ where: { userId: key } });
     }
-    await deleteWebullRows(ctx.db, wbUserPrefix(userId));
+    await deleteOwnRows(ctx.db, "webull", userId);
     return { cleared: true };
   }),
 
@@ -405,16 +354,7 @@ export const webullRouter = createTRPCRouter({
    *  explicit FX rates, same as IBKR/Questrade). */
   analytics: publicProcedure.query(async ({ ctx }) => {
     const userId = ctx.session?.user?.id;
-    if (!userId) return computeAnalytics([], []);
-    const userPrefix = wbUserPrefix(userId);
-    const trades = wbRows(
-      await ctx.db.brokerTrade.findMany({ orderBy: [{ tradeDate: "desc" }] }),
-      userPrefix,
-    );
-    const cashFlows = wbRows(
-      await ctx.db.brokerCashFlow.findMany({ orderBy: [{ dateTime: "desc" }] }),
-      userPrefix,
-    );
+    const { trades, cashFlows } = await ownActivity(ctx.db, "webull", userId);
     return computeAnalytics(trades, cashFlows);
   }),
 });

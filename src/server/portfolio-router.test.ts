@@ -10,33 +10,21 @@ const h = vi.hoisted(() => ({ prices: {} as Record<string, [number, number]>, as
 vi.mock("server-only", () => ({}));
 vi.mock("~/server/auth", () => ({ getServerAuthSession: async () => null }));
 vi.mock("~/server/db", () => ({ getDb: () => null }));
-vi.mock("~/server/market", async () => {
-  const quote = (symbol: string) => {
+vi.mock("~/server/market", async () =>
+  (await import("./router.test-util")).marketStub((symbol) => {
     h.asked.push(symbol);
     const p = h.prices[symbol];
-    return { symbol, name: p ? `${symbol} Inc` : null, price: p?.[0] ?? null, prevClose: p?.[1] ?? null, dayChangePct: null };
-  };
-  return {
-    ...(await vi.importActual<object>("~/server/currency")),
-    getQuote: async (s: string) => quote(s),
-    getQuotes: async (s: string[]) => s.map(quote),
-    getFxRates: async () => ({ hkd: 8 }),
-  };
-});
+    return { name: p ? `${symbol} Inc` : null, price: p?.[0] ?? null, prevClose: p?.[1] ?? null };
+  }));
 
 import { portfolioRouter } from "./api/routers/portfolio";
-import { createCallerFactory } from "./api/trpc";
 import { createD1Db, type AppDb } from "./d1db";
+import { callAs } from "./router.test-util";
 import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 let sqlite: DatabaseSync;
 let db: AppDb;
-const api = (userId = "u1") =>
-  createCallerFactory(portfolioRouter)({
-    db,
-    session: { user: { id: userId, email: `${userId}@example.com` }, expires: "2099-01-01" },
-    headers: new Headers(),
-  } as never);
+const api = (userId = "u1") => callAs(portfolioRouter, db, userId);
 
 const day = (d: number) => new Date(Date.UTC(2026, 0, d, 12));
 const trade = (symbol: string, type: "BUY" | "SELL", quantity: number, price: number, d: number, externalId?: string) =>
@@ -55,8 +43,7 @@ const holdings = async () =>
 const stones = async () => (await db.deletedTransaction.findMany({ where: { userId: "u1" } })).map((s) => s.externalId);
 
 beforeEach(() => {
-  sqlite = freshSqlite();
-  sqlite.exec(`INSERT INTO "User" ("id","email") VALUES ('u1','u1@example.com'),('u2','u2@example.com')`);
+  sqlite = freshSqlite("u1", "u2");
   db = createD1Db(d1Shim(sqlite));
   h.prices = {};
   h.asked = [];

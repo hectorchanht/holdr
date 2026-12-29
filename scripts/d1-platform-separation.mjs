@@ -9,24 +9,10 @@
 //
 // post exits 1 when the migration dropped a row, left a platform blank, or a
 // Holding row still has no single platform (gate R2).
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { cmd, notice as annotate, one, opt, hasCol } from "./d1-check.mjs";
 
-const DB = "stonk-go-db";
-const [cmd, ...rest] = process.argv.slice(2);
-const where = rest.includes("--remote") ? "--remote" : "--local";
-const opt = (n) => { const i = rest.indexOf(n); return i >= 0 ? rest[i + 1] : null; };
-
-function q(sql) {
-  const out = execFileSync("npx", ["wrangler", "d1", "execute", DB, where, "--json", "--command", sql], {
-    encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 << 20,
-  });
-  const parsed = JSON.parse(out);
-  return (Array.isArray(parsed) ? parsed[0] : parsed).results ?? [];
-}
-const one = (sql) => Object.values(q(sql)[0] ?? { v: null })[0];
-const hasCol = (table, col) => q(`PRAGMA table_info("${table}")`).some((c) => c.name === col);
-const notice = (msg) => console.error(`::notice title=d1-platform-separation ${cmd} ${where}::${msg}`);
+const notice = (msg) => annotate("d1-platform-separation", msg);
 
 const TABLES = ["Transaction", "DeletedTransaction", "BrokerPosition", "BrokerTrade", "BrokerCashFlow", "BrokerCashFlowHistory"];
 

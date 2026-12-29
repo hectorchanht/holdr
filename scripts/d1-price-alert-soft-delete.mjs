@@ -7,26 +7,13 @@
 //
 // COUNTS ONLY (public repo). post exits 1 when the column is missing, a row was
 // dropped, or any existing row came out already soft-deleted.
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { cmd, notice as annotate, one, opt, hasCol } from "./d1-check.mjs";
 
-const DB = "stonk-go-db";
-const [cmd, ...rest] = process.argv.slice(2);
-const where = rest.includes("--remote") ? "--remote" : "--local";
-const opt = (n) => { const i = rest.indexOf(n); return i >= 0 ? rest[i + 1] : null; };
-
-function q(sql) {
-  const out = execFileSync("npx", ["wrangler", "d1", "execute", DB, where, "--json", "--command", sql], {
-    encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 << 20,
-  });
-  const parsed = JSON.parse(out);
-  return (Array.isArray(parsed) ? parsed[0] : parsed).results ?? [];
-}
-const one = (sql) => Object.values(q(sql)[0] ?? { v: null })[0];
-const notice = (msg) => console.error(`::notice title=d1-price-alert-soft-delete ${cmd} ${where}::${msg}`);
+const notice = (msg) => annotate("d1-price-alert-soft-delete", msg);
 
 function snapshot() {
-  const migrated = q(`PRAGMA table_info("PriceAlert")`).some((c) => c.name === "deletedAt");
+  const migrated = hasCol("PriceAlert", "deletedAt");
   const s = { migrated, rows: Number(one(`SELECT COUNT(*) n FROM "PriceAlert"`)), active: Number(one(`SELECT COUNT(*) n FROM "PriceAlert" WHERE "active" = 1`)) };
   if (migrated) s.softDeleted = Number(one(`SELECT COUNT(*) n FROM "PriceAlert" WHERE "deletedAt" IS NOT NULL`));
   return s;

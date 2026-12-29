@@ -10,31 +10,18 @@ vi.hoisted(() => vi.stubEnv("NODE_ENV", "production"));
 vi.mock("server-only", () => ({}));
 vi.mock("~/server/auth", () => ({ getServerAuthSession: async () => null }));
 vi.mock("~/server/db", () => ({ getDb: () => null }));
-vi.mock("~/server/market", async () => {
-  const quote = (symbol: string) => ({ symbol, name: null, price: 150, prevClose: 140, dayChangePct: null });
-  return {
-    ...(await vi.importActual<object>("~/server/currency")),
-    getQuote: async (s: string) => quote(s),
-    getQuotes: async (s: string[]) => s.map(quote),
-    getFxRates: async () => ({ hkd: 8 }),
-    resolveSymbolNames: async () => ({}),
-  };
-});
+vi.mock("~/server/market", async () =>
+  (await import("./router.test-util")).marketStub(() => ({ price: 150, prevClose: 140 })));
 vi.mock("~/server/price-history", () => ({ getPriceHistory: async () => ({ bars: [] }) }));
 
 import { appRouter } from "./api/root";
-import { createCallerFactory } from "./api/trpc";
 import { createD1Db, type AppDb } from "./d1db";
+import { callAs } from "./router.test-util";
 import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 let sqlite: DatabaseSync;
 let db: AppDb;
-const as = (userId?: string) =>
-  createCallerFactory(appRouter)({
-    db,
-    session: userId ? { user: { id: userId, email: `${userId}@example.com` }, expires: "2099-01-01" } : null,
-    headers: new Headers(),
-  } as never);
+const as = (userId?: string) => callAs(appRouter, db, userId);
 
 const TABLES = ["Transaction", "Holding", "DeletedTransaction", "PortfolioSnapshot", "BrokerPosition", "BrokerTrade", "BrokerCashFlow"];
 const dump = () => JSON.stringify(TABLES.map((t) => sqlite.prepare(`SELECT * FROM "${t}" ORDER BY "id"`).all()));
@@ -46,8 +33,7 @@ const backup = { version: 3 as const, transactions: [{ ...buy, symbol: "EVIL" }]
 let txnId: string;
 beforeEach(async () => {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
-  sqlite = freshSqlite();
-  sqlite.exec(`INSERT INTO "User" ("id","email") VALUES ('u1','u1@example.com'),('u2','u2@example.com')`);
+  sqlite = freshSqlite("u1", "u2");
   db = createD1Db(d1Shim(sqlite));
   txnId = (await as("u1").portfolio.recordTransaction(buy)).id;
   await as("u1").portfolio.recordTransaction({ ...buy, symbol: "GONECO" });

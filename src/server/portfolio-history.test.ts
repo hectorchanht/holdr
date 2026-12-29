@@ -16,17 +16,8 @@ const h = vi.hoisted(() => ({
 vi.mock("server-only", () => ({}));
 vi.mock("~/server/auth", () => ({ getServerAuthSession: async () => null }));
 vi.mock("~/server/db", () => ({ getDb: () => null }));
-vi.mock("~/server/market", async () => {
-  const quote = (symbol: string) => ({
-    symbol, name: null, price: h.prices[symbol] ?? null, prevClose: null, dayChangePct: null,
-  });
-  return {
-    ...(await vi.importActual<object>("~/server/currency")),
-    getQuote: async (s: string) => quote(s),
-    getQuotes: async (s: string[]) => s.map(quote),
-    getFxRates: async () => h.fx,
-  };
-});
+vi.mock("~/server/market", async () =>
+  (await import("./router.test-util")).marketStub((s) => ({ price: h.prices[s] ?? null }), () => h.fx));
 vi.mock("~/server/yahoo", () => ({
   getDailyCloses: async (symbol: string, from: Date, to: Date) => {
     const bars = h.bars[symbol] as DailyBar[] | undefined;
@@ -37,14 +28,13 @@ vi.mock("~/server/yahoo", () => ({
 }));
 
 import { portfolioRouter } from "./api/routers/portfolio";
-import { createCallerFactory } from "./api/trpc";
 import { createD1Db, type AppDb } from "./d1db";
+import { callAs } from "./router.test-util";
 import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 let sqlite: DatabaseSync;
 let db: AppDb;
-const api = () =>
-  createCallerFactory(portfolioRouter)({ db, session: { user: { id: "u1" }, expires: "2099-01-01" }, headers: new Headers() } as never);
+const api = () => callAs(portfolioRouter, db, "u1");
 
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000);
 const iso = (days: number) => ago(days).toISOString().slice(0, 10);

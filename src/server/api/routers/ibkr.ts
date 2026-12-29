@@ -21,7 +21,7 @@ import {
   importIbkrTrades as mergeIbkrTrades,
   type ImportStats,
 } from "~/server/ibkr-import";
-import { accountPrefix, ownRows } from "~/server/broker-rows";
+import { accountPrefix, deleteOwnRows, ownActivity, ownPositions } from "~/server/broker-rows";
 import { decryptCredentials, encryptCredentials } from "~/server/crypto";
 import { resolveSymbolNames } from "~/server/market";
 
@@ -89,29 +89,11 @@ export const ibkrRouter = createTRPCRouter({
   status: publicProcedure.query(async ({ ctx }) => {
     const cfg = getFlexConfig(ctx.session?.user?.email);
     const userId = ctx.session?.user?.id;
-    const rows = ownRows(
-      await ctx.db.brokerPosition.findMany({ orderBy: [{ symbol: "asc" }] }),
-      "ibkr",
-      userId,
-    );
-    const lastSyncedAt = rows.reduce<Date | null>(
-      (max, r) => (max == null || r.syncedAt > max ? r.syncedAt : max),
-      null,
-    );
+    const { positions, ...rest } = await ownPositions(ctx.db, "ibkr", userId);
     return {
       configured: cfg != null,
-      positionCount: rows.length,
-      lastSyncedAt,
-      positions: rows.map((r) => ({
-        id: r.id,
-        accountId: userId ? r.accountId.slice(accountPrefix("ibkr", userId).length) : "",
-        symbol: r.symbol,
-        description: r.description,
-        assetCategory: r.assetCategory,
-        currency: r.currency,
-        quantity: r.quantity,
-        markPrice: r.markPrice,
-      })),
+      ...rest,
+      positions: positions.map(({ accountNumber, ...p }) => ({ ...p, accountId: accountNumber })),
     };
   }),
 
@@ -181,23 +163,7 @@ export const ibkrRouter = createTRPCRouter({
     let tradeImport: ImportStats | null = null;
     if (!transient && userId) {
       const prefix = accountPrefix("ibkr", userId);
-      // The broker tables are shared by IBKR, Questrade, Futu, Webull and
-      // Longbridge; each row names its broker. The env-mode snapshot replaces
-      // only this user's IBKR rows, so it can run next to any other broker's data.
-      const bp = ctx.db.brokerPosition;
-      const bt = ctx.db.brokerTrade;
-      const bc = ctx.db.brokerCashFlow;
-      if (!bp.deleteForBroker || !bt.deleteForBroker || !bc.deleteForBroker) {
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: "IBKR server-mode sync needs the D1 database binding (not available in this runtime).",
-        });
-      }
-      // Sequential statements: D1 has no interactive transactions, and these
-      // lists are small.
-      await bp.deleteForBroker("ibkr", prefix);
-      await bt.deleteForBroker("ibkr", prefix);
-      await bc.deleteForBroker("ibkr", prefix);
+      await deleteOwnRows(ctx.db, "ibkr", userId);
       if (result.positions.length > 0) {
         await ctx.db.brokerPosition.createMany({
           data: result.positions.map((p) => ({
@@ -438,16 +404,7 @@ export const ibkrRouter = createTRPCRouter({
     // Only the caller's IBKR rows: the broker tables also hold Questrade/Futu/Webull/
     // Longbridge data, which must never be folded into IBKR analytics.
     const userId = ctx.session?.user?.id;
-    const trades = ownRows(
-      await ctx.db.brokerTrade.findMany({ orderBy: [{ tradeDate: "desc" }] }),
-      "ibkr",
-      userId,
-    );
-    const cashFlows = ownRows(
-      await ctx.db.brokerCashFlow.findMany({ orderBy: [{ dateTime: "desc" }] }),
-      "ibkr",
-      userId,
-    );
+    const { trades, cashFlows } = await ownActivity(ctx.db, "ibkr", userId);
     return analyticsWithNames(trades, cashFlows);
   }),
 });

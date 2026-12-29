@@ -23,7 +23,7 @@ import {
   type CashFlowLike,
   type TradeLike,
 } from "~/server/ibkr-analytics";
-import { accountPrefix, ownRows } from "~/server/broker-rows";
+import { accountPrefix, deleteOwnRows, ownActivity, ownPositions } from "~/server/broker-rows";
 import { decryptCredentials, encryptCredentials } from "~/server/crypto";
 import type { AppDb } from "~/server/db";
 
@@ -81,25 +81,6 @@ interface QtSyncBalance extends QtBalance {
   accountNumber: string;
 }
 
-/** Delete only this user's Questrade rows (the D1 adapter implements it; the local
- *  Prisma fallback does not — broker syncs need the D1 binding). */
-async function deleteQuestradeRows(db: AppDb, userId: string): Promise<void> {
-  const bp = db.brokerPosition;
-  const bt = db.brokerTrade;
-  const bc = db.brokerCashFlow;
-  if (!bp.deleteForBroker || !bt.deleteForBroker || !bc.deleteForBroker) {
-    throw new TRPCError({
-      code: "INTERNAL_SERVER_ERROR",
-      message: "Questrade sync needs the D1 database binding (not available in this runtime).",
-    });
-  }
-  const prefix = accountPrefix("questrade", userId);
-  // Bound calls — the methods stay attached to their table objects.
-  await bp.deleteForBroker("questrade", prefix);
-  await bt.deleteForBroker("questrade", prefix);
-  await bc.deleteForBroker("questrade", prefix);
-}
-
 function errMessage(e: unknown): string {
   // Never leak tokens into error messages.
   return e instanceof QuestradeError ? e.message : "Questrade sync failed unexpectedly.";
@@ -111,29 +92,9 @@ export const questradeRouter = createTRPCRouter({
     const saved = userId
       ? await ctx.db.brokerCredential.findUnique({ where: { userId: qtCredKey(userId) } })
       : null;
-    const rows = ownRows(
-      await ctx.db.brokerPosition.findMany({ orderBy: [{ symbol: "asc" }] }),
-      "questrade",
-      userId,
-    );
-    const lastSyncedAt = rows.reduce<Date | null>(
-      (max, r) => (max == null || r.syncedAt > max ? r.syncedAt : max),
-      null,
-    );
     return {
       configured: saved != null,
-      positionCount: rows.length,
-      lastSyncedAt,
-      positions: rows.map((r) => ({
-        id: r.id,
-        accountNumber: userId ? r.accountId.slice(accountPrefix("questrade", userId).length) : "",
-        symbol: r.symbol,
-        description: r.description,
-        assetCategory: r.assetCategory,
-        currency: r.currency,
-        quantity: r.quantity,
-        markPrice: r.markPrice,
-      })),
+      ...(await ownPositions(ctx.db, "questrade", userId)),
     };
   }),
 
@@ -312,7 +273,7 @@ export const questradeRouter = createTRPCRouter({
     // stay visible in the response + reconciliation.
     if (userId) {
       const prefix = accountPrefix("questrade", userId);
-      await deleteQuestradeRows(ctx.db, userId);
+      await deleteOwnRows(ctx.db, "questrade", userId);
       const storable = positions.filter(
         (p): p is QtSyncPosition & { currency: string } => p.currency !== null,
       );
@@ -457,16 +418,7 @@ export const questradeRouter = createTRPCRouter({
    *  → USD via explicit FX rates, same as IBKR). */
   analytics: publicProcedure.query(async ({ ctx }) => {
     const userId = ctx.session?.user?.id;
-    const trades = ownRows(
-      await ctx.db.brokerTrade.findMany({ orderBy: [{ tradeDate: "desc" }] }),
-      "questrade",
-      userId,
-    );
-    const cashFlows = ownRows(
-      await ctx.db.brokerCashFlow.findMany({ orderBy: [{ dateTime: "desc" }] }),
-      "questrade",
-      userId,
-    );
+    const { trades, cashFlows } = await ownActivity(ctx.db, "questrade", userId);
     return computeAnalytics(trades, cashFlows);
   }),
 });

@@ -15,29 +15,17 @@ vi.mock("server-only", () => ({}));
 vi.mock("@opennextjs/cloudflare", () => ({ getCloudflareContext: () => ({ env: h.env }) }));
 vi.mock("~/server/auth", () => ({ getServerAuthSession: async () => null }));
 vi.mock("~/server/db", () => ({ getDb: () => null }));
-vi.mock("~/server/market", async () => {
-  const quote = (symbol: string) => ({
-    symbol, name: null, price: h.prices[symbol] ?? null, prevClose: null, dayChangePct: null,
-  });
-  return {
-    ...(await vi.importActual<object>("~/server/currency")),
-    getQuote: async (s: string) => quote(s),
-    getQuotes: async (s: string[]) => s.map(quote),
-    getFxRates: async () => ({ hkd: 8 }),
-  };
-});
+vi.mock("~/server/market", async () =>
+  (await import("./router.test-util")).marketStub((s) => ({ price: h.prices[s] ?? null })));
 vi.mock("~/server/price-history", () => ({ getPriceHistory: async () => { throw new Error("yahoo down"); } }));
 
 import { portfolioRouter } from "./api/routers/portfolio";
-import { createCallerFactory } from "./api/trpc";
 import { createD1Db, type AppDb } from "./d1db";
+import { callAs } from "./router.test-util";
 import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 let db: AppDb;
-const api = (userId?: string) =>
-  createCallerFactory(portfolioRouter)({
-    db, session: userId ? { user: { id: userId }, expires: "2099-01-01" } : null, headers: new Headers(),
-  } as never);
+const api = (userId?: string) => callAs(portfolioRouter, db, userId);
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000);
 const ymd = (days: number) => ago(days).toISOString().slice(0, 10).replace(/-/g, "");
 const ibkrTrade = (symbol: string, quantity: number, tradePrice: number, days: number, transactionId = "1") => ({
