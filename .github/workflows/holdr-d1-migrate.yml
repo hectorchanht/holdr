@@ -22,6 +22,7 @@ on:
       - prisma/migrations/20261229120000_ledger_owner/**
       - prisma/d1-apply.txt
       - scripts/d1-ledger-owner.mjs
+      - scripts/d1-check.mjs
       - scripts/d1-export-reorder.sh
       - .github/workflows/holdr-d1-migrate.yml
 

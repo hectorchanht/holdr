@@ -17,7 +17,6 @@ import {
   type TradeLike,
 } from "~/server/ibkr-analytics";
 import { decryptCredentials, encryptCredentials } from "~/server/crypto";
-import type { AppDb } from "~/server/db";
 import { deleteOwnRows, ownActivity, ownPositions } from "~/server/broker-rows";
 
 /**

@@ -25,7 +25,6 @@ import {
 } from "~/server/ibkr-analytics";
 import { accountPrefix, deleteOwnRows, ownActivity, ownPositions } from "~/server/broker-rows";
 import { decryptCredentials, encryptCredentials } from "~/server/crypto";
-import type { AppDb } from "~/server/db";
 
 /**
  * Read-only Questrade integration.
