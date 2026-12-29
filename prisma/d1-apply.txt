@@ -1,3 +1,4 @@
 20261219120000_platform_separation
 20261220120000_price_alert_soft_delete
 20261229120000_ledger_owner
+20261229190000_push_owner
