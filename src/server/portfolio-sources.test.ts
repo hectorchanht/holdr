@@ -40,10 +40,10 @@ describe("importIbkrTrades", () => {
   it("needs a login, then merges once into the IBKR sub-ledger", async () => {
     const input = { trades: [ibkrTrade("ACME", 10, 100, 5)], positions: [ibkrPosition("ACME", 10, 100)] };
     await expect(api().importIbkrTrades(input)).rejects.toThrow("UNAUTHORIZED");
-    expect(await db.transaction.findMany({ where: { userId: "u1" }, orderBy: [{ id: "asc" }] })).toEqual([]);
+    expect(await db.transaction.findMany({ where: { userId: "u1", deletedAt: null }, orderBy: [{ id: "asc" }] })).toEqual([]);
     expect(await api("u1").importIbkrTrades(input)).toMatchObject({ imported: 1 });
     expect(await api("u1").importIbkrTrades(input)).toMatchObject({ imported: 0, alreadyImported: 1 });
-    expect(await db.holding.findMany({ where: { userId: "u1" }, orderBy: { symbol: "asc" } })).toMatchObject([
+    expect(await db.holding.findMany({ where: { userId: "u1", deletedAt: null }, orderBy: { symbol: "asc" } })).toMatchObject([
       { source: "ibkr", symbol: "ACME", quantity: 10, avgCost: 100 },
     ]);
   });

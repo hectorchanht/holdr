@@ -250,7 +250,7 @@ async function buildSummary(
   brokerPositions: z.infer<typeof brokerPositionInput>[],
 ): Promise<Summary> {
   const holdings = userId
-    ? await db.holding.findMany({ where: { userId }, orderBy: { symbol: "asc" } })
+    ? await db.holding.findMany({ where: { userId, deletedAt: null }, orderBy: { symbol: "asc" } })
     : [];
   // Explicit platform join (canon Dawn-App-Playbook §A): every Holding row
   // belongs to one platform's sub-ledger and is shown under that platform.
@@ -612,7 +612,7 @@ export const portfolioRouter = createTRPCRouter({
     .input(z.object({ limit: z.number().int().min(1).max(200).default(50) }))
     .query(({ ctx, input }) =>
       ctx.db.transaction.findMany({
-        where: { userId: ctx.session.user.id },
+        where: { userId: ctx.session.user.id, deletedAt: null },
         orderBy: [{ executedAt: "desc" }, { id: "desc" }],
         take: input.limit,
       })
@@ -632,7 +632,7 @@ export const portfolioRouter = createTRPCRouter({
       const userId = ctx.session?.user?.id;
       const txns = userId
         ? await ctx.db.transaction.findMany({
-            where: { userId },
+            where: { userId, deletedAt: null },
             orderBy: [{ executedAt: "asc" }],
             take: 10000,
           })
@@ -731,19 +731,21 @@ export const portfolioRouter = createTRPCRouter({
           totalPL: t.totalPL,
           dayPL: t.dayPL,
           holdingsCount: t.holdingsCount,
+          deletedAt: null,
         },
       });
       return { date };
     }),
 
   /**
-   * Wipe the user's daily snapshots. The chart rebuilds from trade history, so
+   * Clear the user's daily snapshots (soft delete). The chart rebuilds from trade history, so
    * snapshots are only a fallback for accounts with no trade log —
    * resetting gives a clean series under the current valuation logic.
    */
   clearSnapshots: protectedProcedure.mutation(async ({ ctx }) => {
-    const r = await ctx.db.portfolioSnapshot.deleteMany({
-      where: { userId: ctx.session.user.id },
+    const r = await ctx.db.portfolioSnapshot.updateMany({
+      where: { userId: ctx.session.user.id, deletedAt: null },
+      data: { deletedAt: new Date() },
     });
     return { ok: true, cleared: r.count };
   }),
@@ -829,7 +831,7 @@ export const portfolioRouter = createTRPCRouter({
       const userId = ctx.session?.user?.id;
       const snapshots = userId
         ? await ctx.db.portfolioSnapshot.findMany({
-            where: { userId },
+            where: { userId, deletedAt: null },
             orderBy: [{ date: "asc" }],
           })
         : [];
@@ -994,7 +996,7 @@ export const portfolioRouter = createTRPCRouter({
         const quote = await getQuote(input.symbol);
         if (quote.name) {
           await db.holding.updateMany({
-            where: { userId, symbol: input.symbol, source: "manual", name: null },
+            where: { userId, symbol: input.symbol, source: "manual", name: null, deletedAt: null },
             data: { name: quote.name },
           });
         }
@@ -1050,7 +1052,7 @@ export const portfolioRouter = createTRPCRouter({
       const db = ctx.db;
       const userId = ctx.session.user.id;
       const existing = await db.transaction.findUnique({
-        where: { id: input.id, userId },
+        where: { id: input.id, userId, deletedAt: null },
       });
       if (!existing) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Transaction not found" });
@@ -1058,7 +1060,7 @@ export const portfolioRouter = createTRPCRouter({
       // Tombstone first: otherwise the next IBKR auto-sync re-imports the
       // row and the user's delete is silently undone.
       await tombstoneTransaction(db, userId, existing);
-      await db.transaction.delete({ where: { id: input.id, userId } });
+      await db.transaction.update({ where: { id: input.id, userId }, data: { deletedAt: new Date() } });
       await recomputeHolding(db, userId, asLedgerSource(existing.source), existing.symbol);
       return { ok: true };
     }),
@@ -1083,7 +1085,7 @@ export const portfolioRouter = createTRPCRouter({
       // Sequential, not an interactive $transaction (unsupported on D1).
       const userId = ctx.session.user.id;
       const existing = await ctx.db.transaction.findUnique({
-        where: { id: input.id, userId },
+        where: { id: input.id, userId, deletedAt: null },
       });
       if (!existing) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Transaction not found" });
@@ -1122,7 +1124,7 @@ export const portfolioRouter = createTRPCRouter({
       // Tombstone every row first — otherwise the next IBKR auto-sync
       // re-imports the whole history and the delete is silently undone.
       const userId = ctx.session.user.id;
-      const where = { userId, symbol: input.symbol, source: input.source };
+      const where = { userId, symbol: input.symbol, source: input.source, deletedAt: null };
       const rows = await ctx.db.transaction.findMany({
         where,
         orderBy: [{ executedAt: "asc" }],
@@ -1130,8 +1132,9 @@ export const portfolioRouter = createTRPCRouter({
       for (const r of rows) {
         await tombstoneTransaction(ctx.db, userId, r);
       }
-      await ctx.db.transaction.deleteMany({ where });
-      await ctx.db.holding.deleteMany({ where });
+      const data = { deletedAt: new Date() };
+      await ctx.db.transaction.updateMany({ where, data });
+      await ctx.db.holding.updateMany({ where, data });
       return { ok: true };
     }),
 
@@ -1148,7 +1151,7 @@ export const portfolioRouter = createTRPCRouter({
     const userId = ctx.session.user.id;
     const [transactions, priceAlerts] = await Promise.all([
       ctx.db.transaction.findMany({
-        where: { userId },
+        where: { userId, deletedAt: null },
         orderBy: [{ executedAt: "desc" }],
       }),
       ctx.db.priceAlert.findMany({
@@ -1213,23 +1216,12 @@ export const portfolioRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      // Clear existing per symbol (D1 adapter requires where clause)
+      // Restore replaces the live log; the replaced rows are soft-deleted (R3).
       const userId = ctx.session.user.id;
-      const existing = await ctx.db.transaction.findMany({
-        where: { userId },
-        orderBy: [{ executedAt: "desc" }],
-      });
-      const symbols = [...new Set(existing.map((t) => t.symbol))];
-      for (const s of symbols) {
-        await ctx.db.transaction.deleteMany({ where: { userId, symbol: s } });
-      }
-      const hExisting = await ctx.db.holding.findMany({
-        where: { userId },
-        orderBy: { symbol: "asc" },
-      });
-      for (const h of hExisting) {
-        await ctx.db.holding.deleteMany({ where: { userId, symbol: h.symbol } });
-      }
+      const now = new Date();
+      const live = { where: { userId, deletedAt: null }, data: { deletedAt: now } };
+      await ctx.db.transaction.updateMany(live);
+      await ctx.db.holding.updateMany(live);
       // Restore one by one (no createMany on D1 adapter)
       for (const t of input.transactions) {
         await ctx.db.transaction.create({
@@ -1262,8 +1254,6 @@ export const portfolioRouter = createTRPCRouter({
         const aExisting = await ctx.db.priceAlert.findMany({
           where: { userId, deletedAt: null },
         });
-        // Restore replaces the live set; the replaced alerts are soft-deleted (R3).
-        const now = new Date();
         for (const a of aExisting) {
           await ctx.db.priceAlert.update({
             where: { id: a.id },
@@ -1306,7 +1296,7 @@ export const portfolioRouter = createTRPCRouter({
       // rebuild whatever holdings survive. Broker snapshots are untouched.
       const userId = ctx.session.user.id;
       const all = await ctx.db.transaction.findMany({
-        where: { userId },
+        where: { userId, deletedAt: null },
         orderBy: [{ executedAt: "desc" }],
         take: 100000,
       });
@@ -1317,20 +1307,21 @@ export const portfolioRouter = createTRPCRouter({
         // Tombstone IBKR-imported rows before deleting: otherwise the next
         // auto-sync re-imports them and the reset is silently undone.
         if (t.externalId) await tombstoneTransaction(ctx.db, userId, t);
-        await ctx.db.transaction.delete({ where: { id: t.id, userId } });
+        await ctx.db.transaction.update({ where: { id: t.id, userId }, data: { deletedAt: new Date() } });
       }
       const failed: string[] = [];
       // Holdings are per platform: a manual clear removes only manual
       // holdings (IBKR holdings stay — their log is untouched); a full
       // reset clears every platform.
       const holdings = await ctx.db.holding.findMany({
-        where: { userId },
+        where: { userId, deletedAt: null },
         orderBy: { symbol: "asc" },
       });
       for (const h of holdings) {
         if (!input.includeIbkr && h.source !== "manual") continue;
-        await ctx.db.holding.deleteMany({
-          where: { userId, symbol: h.symbol, source: asLedgerSource(h.source) },
+        await ctx.db.holding.updateMany({
+          where: { userId, symbol: h.symbol, source: asLedgerSource(h.source), deletedAt: null },
+          data: { deletedAt: new Date() },
         });
       }
       return { deletedTrades: doomed.length, failed };

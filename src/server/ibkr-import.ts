@@ -86,7 +86,7 @@ export async function recomputeHolding(
   symbol: string,
 ) {
   const txns = await tx.transaction.findMany({
-    where: { userId, symbol, source },
+    where: { userId, symbol, source, deletedAt: null },
     orderBy: [{ executedAt: "asc" }, { externalId: "asc" }, { id: "asc" }],
   });
 
@@ -110,11 +110,14 @@ export async function recomputeHolding(
   }
 
   if (quantity <= 1e-9) {
-    await tx.holding.deleteMany({ where: { userId, symbol, source } });
+    await tx.holding.updateMany({
+      where: { userId, symbol, source, deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
   } else {
     await tx.holding.upsert({
       where: { userId_source_symbol: { userId, source, symbol } },
-      update: { quantity, avgCost: costBasis / quantity },
+      update: { quantity, avgCost: costBasis / quantity, deletedAt: null },
       create: { userId, source, symbol, quantity, avgCost: costBasis / quantity },
     });
   }
@@ -299,7 +302,7 @@ export async function importIbkrTrades(
     // platform and never take part in reconciliation, oversell checks or
     // cost basis here (canon Dawn-App-Playbook §A).
     let existing = await db.transaction.findMany({
-      where: { userId, symbol, source: "ibkr" },
+      where: { userId, symbol, source: "ibkr", deletedAt: null },
       orderBy: [{ executedAt: "asc" }, { externalId: "asc" }, { id: "asc" }],
     });
     const pos = posBySymbol.get(symbol);
@@ -312,9 +315,10 @@ export async function importIbkrTrades(
       const { quantity: qb, costBasis: bb } = simulateCost(existing);
       const qtyMismatch = Math.abs(qb - pos.quantity) / pos.quantity > QTY_TOL;
       if (qtyMismatch && detectSplit(qb, bb, pos) != null) {
-        for (const r of existing) {
-          await db.transaction.delete({ where: { id: r.id, userId } });
-        }
+        await db.transaction.updateMany({
+          where: { userId, symbol, source: "ibkr", deletedAt: null },
+          data: { deletedAt: new Date() },
+        });
         stats.repairedSymbols.push(symbol);
         existing = [];
       }
@@ -735,7 +739,7 @@ export async function curveTradeLegs(
 ): Promise<{ legs: CurveLeg[]; stats: CurveLegStats }> {
   if (!userId) return mergeCurveLegs([], []);
   const [txns, brokerTrades, brokerPositions] = await Promise.all([
-    db.transaction.findMany({ where: { userId }, orderBy: [{ executedAt: "asc" }] }),
+    db.transaction.findMany({ where: { userId, deletedAt: null }, orderBy: [{ executedAt: "asc" }] }),
     db.brokerTrade.findMany({ orderBy: [{ tradeDate: "asc" }] }),
     db.brokerPosition.findMany({ orderBy: [{ symbol: "asc" }] }),
   ]);

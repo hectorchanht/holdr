@@ -32,11 +32,11 @@ const trade = (symbol: string, type: "BUY" | "SELL", quantity: number, price: nu
     },
   });
 const log = async () =>
-  (await db.transaction.findMany({ where: { userId: "u1" }, orderBy: [{ executedAt: "asc" }] })).map(
+  (await db.transaction.findMany({ where: { userId: "u1", deletedAt: null }, orderBy: [{ executedAt: "asc" }] })).map(
     (t) => [t.source, t.symbol, t.type, t.quantity],
   );
 const holdings = async () =>
-  (await db.holding.findMany({ where: { userId: "u1" }, orderBy: { symbol: "asc" } })).map((x) => [x.source, x.symbol, x.quantity, x.avgCost]);
+  (await db.holding.findMany({ where: { userId: "u1", deletedAt: null }, orderBy: { symbol: "asc" } })).map((x) => [x.source, x.symbol, x.quantity, x.avgCost]);
 const stones = async () => (await db.deletedTransaction.findMany({ where: { userId: "u1" } })).map((s) => s.externalId);
 
 beforeEach(() => {
@@ -53,7 +53,7 @@ describe("recordTransaction", () => {
     await api().recordTransaction({ symbol: " aapl ", type: "BUY", quantity: 10, price: 100, fees: 5, executedAt: day(1) });
     await api().recordTransaction({ symbol: "AAPL", type: "SELL", quantity: 4, price: 120, executedAt: day(2) });
     expect(await holdings()).toEqual([["manual", "AAPL", 6, 100.5]]);
-    expect((await db.holding.findMany({ where: { userId: "u1" }, orderBy: { symbol: "asc" } }))[0]!.name).toBe("AAPL Inc");
+    expect((await db.holding.findMany({ where: { userId: "u1", deletedAt: null }, orderBy: { symbol: "asc" } }))[0]!.name).toBe("AAPL Inc");
   });
 
   it("a manual sell cannot draw on IBKR shares", async () => {
@@ -91,7 +91,7 @@ describe("updateTransaction", () => {
     await trade("AAPL", "BUY", 10, 100, 1);
     const sell = await trade("AAPL", "SELL", 1, 100, 2);
     await expect(edit(sell.id, 50)).rejects.toThrow(/Cannot sell/);
-    expect((await db.transaction.findUnique({ where: { id: sell.id, userId: "u1" } }))?.quantity).toBe(1);
+    expect((await db.transaction.findUnique({ where: { id: sell.id, userId: "u1", deletedAt: null } }))?.quantity).toBe(1);
   });
 });
 
@@ -208,7 +208,7 @@ describe("summary", () => {
     await trade("AAPL", "BUY", 2, 90, 1, "ibkr:1");
     await db.holding.upsert({
       where: { userId_source_symbol: { userId: "u1", source: "ibkr", symbol: "AAPL" } },
-      update: { quantity: 2, avgCost: 90 },
+      update: { quantity: 2, avgCost: 90, deletedAt: null },
       create: { userId: "u1", source: "ibkr", symbol: "AAPL", quantity: 2, avgCost: 90 },
     });
     const s = await api().summary({

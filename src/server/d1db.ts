@@ -62,6 +62,8 @@ export interface TransactionRow {
   /** Stable IBKR trade key for idempotent imports; null for manual rows. */
   externalId: string | null;
   createdAt: Date;
+  /** Soft delete (R3): set when the user or a repair removes the trade; reads pass `deletedAt: null`. */
+  deletedAt: Date | null;
 }
 
 /** Tombstone for a user-deleted transaction — stops IBKR auto-sync resurrecting it. */
@@ -498,18 +500,20 @@ export interface AppDb {
   /**
    * The trade log (holding, transaction, deletedTransaction, portfolioSnapshot)
    * is per user: every call names the userId, so no query can reach another
-   * user's rows and forgetting it is a type error.
+   * user's rows and forgetting it is a type error. It is soft-deleted (R3): a
+   * delete is an update that stamps deletedAt, and every read must say
+   * `deletedAt: null`, or it does not compile.
    */
   holding: {
     findMany(args: {
-      where: { userId: string };
+      where: { userId: string; deletedAt: null };
       orderBy: { symbol: SortDir };
     }): Promise<HoldingRow[]>;
     upsert(args: {
       where: {
         userId_source_symbol: { userId: string; source: LedgerSource; symbol: string };
       };
-      update: { quantity: number; avgCost: number };
+      update: { quantity: number; avgCost: number; deletedAt: null };
       create: {
         userId: string;
         source: LedgerSource;
@@ -519,30 +523,25 @@ export interface AppDb {
       };
     }): Promise<HoldingRow>;
     /**
-     * Soft delete: sets deletedAt instead of removing the row, so cleared
-     * holdings are recoverable via `restore`. findMany excludes soft-deleted
-     * rows; upsert revives them.
-     */
-    deleteMany(args: {
-      where: { userId: string; symbol: string; source?: LedgerSource };
-    }): Promise<{ count: number }>;
-    /**
      * Recover soft-deleted holdings: clears deletedAt.
      * Optional — the local-dev Prisma client doesn't implement it.
      */
     restore?(args: { where: { userId: string; symbol: string } }): Promise<{ count: number }>;
+    /** Fills in a missing name, or soft-deletes: recoverable via `restore`, revived by upsert. */
     updateMany(args: {
-      where: { userId: string; symbol: string; source: LedgerSource; name: null };
-      data: { name: string };
+      where: { userId: string; symbol?: string; source?: LedgerSource; name?: null; deletedAt: null };
+      data: { name: string } | { deletedAt: Date };
     }): Promise<{ count: number }>;
   };
   transaction: {
     findMany(args: {
-      where: { userId: string; symbol?: string; source?: LedgerSource };
+      where: { userId: string; symbol?: string; source?: LedgerSource; deletedAt: null };
       orderBy: Array<{ executedAt?: SortDir; externalId?: SortDir; id?: SortDir }>;
       take?: number;
     }): Promise<TransactionRow[]>;
-    findUnique(args: { where: { id: string; userId: string } }): Promise<TransactionRow | null>;
+    findUnique(args: {
+      where: { id: string; userId: string; deletedAt: null };
+    }): Promise<TransactionRow | null>;
     create(args: {
       data: {
         userId: string;
@@ -557,9 +556,9 @@ export interface AppDb {
         externalId?: string | null;
       };
     }): Promise<TransactionRow>;
-    delete(args: { where: { id: string; userId: string } }): Promise<TransactionRow>;
-    deleteMany(args: {
-      where: { userId: string; symbol: string; source?: LedgerSource };
+    updateMany(args: {
+      where: { userId: string; symbol?: string; source?: LedgerSource; deletedAt: null };
+      data: { deletedAt: Date };
     }): Promise<{ count: number }>;
     update(args: {
       where: { id: string; userId: string };
@@ -570,6 +569,7 @@ export interface AppDb {
         fees?: number;
         executedAt?: Date | string;
         note?: string | null;
+        deletedAt?: Date;
       };
     }): Promise<TransactionRow>;
   };
@@ -595,10 +595,13 @@ export interface AppDb {
   };
   portfolioSnapshot: {
     findMany(args: {
-      where: { userId: string };
+      where: { userId: string; deletedAt: null };
       orderBy: Array<{ date?: SortDir }>;
     }): Promise<PortfolioSnapshotRow[]>;
-    deleteMany(args: { where: { userId: string } }): Promise<{ count: number }>;
+    updateMany(args: {
+      where: { userId: string; deletedAt: null };
+      data: { deletedAt: Date };
+    }): Promise<{ count: number }>;
     upsert(args: {
       where: { userId_date: { userId: string; date: string } };
       create: {
@@ -616,6 +619,7 @@ export interface AppDb {
         totalPL?: number | null;
         dayPL?: number | null;
         holdingsCount?: number;
+        deletedAt: null;
       };
     }): Promise<PortfolioSnapshotRow>;
   };
@@ -849,6 +853,18 @@ function mapSyncToken(r: RawRow): SyncTokenRow {
   };
 }
 
+/** WHERE clause for one user's live ledger rows, optionally of one symbol and one platform. */
+function liveRows(where: { userId: string; symbol?: string; source?: LedgerSource }) {
+  const binds: unknown[] = [where.userId];
+  let sql = `"userId" = ? AND "deletedAt" IS NULL`;
+  for (const col of ["symbol", "source"] as const) {
+    if (where[col] === undefined) continue;
+    sql += ` AND "${col}" = ?`;
+    binds.push(where[col]);
+  }
+  return { sql, binds };
+}
+
 function mapHolding(r: RawRow): HoldingRow {
   return {
     id: r.id as string,
@@ -878,6 +894,7 @@ function mapTransaction(r: RawRow): TransactionRow {
     source: r.source as string,
     externalId: (r.externalId as string | null) ?? null,
     createdAt: toDate(r.createdAt),
+    deletedAt: r.deletedAt ? toDate(r.deletedAt) : null,
   };
 }
 
@@ -1582,20 +1599,6 @@ export function createD1Db(d1: D1Database): AppDb {
       return mapHolding(row as unknown as RawRow);
     },
 
-    deleteMany: async (args) => {
-      // Soft delete — the row stays for recovery via `restore`. Without a
-      // source it clears the symbol on every platform (deleteHolding of all).
-      const { userId, symbol, source } = args.where;
-      const r = await d1
-        .prepare(
-          `UPDATE "Holding" SET "deletedAt" = ? WHERE "userId" = ? AND "symbol" = ? AND "deletedAt" IS NULL` +
-            (source ? ` AND "source" = ?` : ""),
-        )
-        .bind(new Date().toISOString(), userId, symbol, ...(source ? [source] : []))
-        .run();
-      return { count: r.meta.changes ?? 0 };
-    },
-
     restore: async (args) => {
       const r = await d1
         .prepare(
@@ -1607,11 +1610,12 @@ export function createD1Db(d1: D1Database): AppDb {
     },
 
     updateMany: async (args) => {
+      const live = liveRows(args.where);
+      const nameIsNull = args.where.name === null ? ` AND "name" IS NULL` : "";
+      const [col, value] = "name" in args.data ? ["name", args.data.name] : ["deletedAt", iso(args.data.deletedAt)];
       const r = await d1
-        .prepare(
-          `UPDATE "Holding" SET "name" = ? WHERE "userId" = ? AND "symbol" = ? AND "source" = ? AND "name" IS NULL AND "deletedAt" IS NULL`,
-        )
-        .bind(args.data.name, args.where.userId, args.where.symbol, args.where.source)
+        .prepare(`UPDATE "Holding" SET "${col}" = ? WHERE ${live.sql}${nameIsNull}`)
+        .bind(value, ...live.binds)
         .run();
       return { count: r.meta.changes ?? 0 };
     },
@@ -1619,16 +1623,9 @@ export function createD1Db(d1: D1Database): AppDb {
 
   const transaction: AppDb["transaction"] = {
     findMany: async (args) => {
-      const binds: unknown[] = [args.where.userId];
-      let sql = `SELECT * FROM "Transaction" WHERE "userId" = ?`;
-      if (args.where.symbol !== undefined) {
-        sql += ` AND "symbol" = ?`;
-        binds.push(args.where.symbol);
-      }
-      if (args.where.source !== undefined) {
-        sql += ` AND "source" = ?`;
-        binds.push(args.where.source);
-      }
+      const live = liveRows(args.where);
+      const binds = live.binds;
+      let sql = `SELECT * FROM "Transaction" WHERE ${live.sql}`;
       const order = args.orderBy
         .flatMap((o) =>
           Object.entries(o).map(
@@ -1647,7 +1644,7 @@ export function createD1Db(d1: D1Database): AppDb {
 
     findUnique: async (args) => {
       const row = await d1
-        .prepare(`SELECT * FROM "Transaction" WHERE "id" = ? AND "userId" = ?`)
+        .prepare(`SELECT * FROM "Transaction" WHERE "id" = ? AND "userId" = ? AND "deletedAt" IS NULL`)
         .bind(args.where.id, args.where.userId)
         .first();
       return row ? mapTransaction(row as unknown as RawRow) : null;
@@ -1668,6 +1665,7 @@ export function createD1Db(d1: D1Database): AppDb {
         source: d.source,
         externalId: d.externalId ?? null,
         createdAt: new Date(),
+        deletedAt: null,
       };
       await d1
         .prepare(
@@ -1721,6 +1719,10 @@ export function createD1Db(d1: D1Database): AppDb {
         sets.push(`"note" = ?`);
         binds.push(d.note);
       }
+      if (d.deletedAt !== undefined) {
+        sets.push(`"deletedAt" = ?`);
+        binds.push(iso(d.deletedAt));
+      }
       if (sets.length > 0) {
         await d1
           .prepare(`UPDATE "Transaction" SET ${sets.join(", ")} WHERE "id" = ? AND "userId" = ?`)
@@ -1735,26 +1737,11 @@ export function createD1Db(d1: D1Database): AppDb {
       return mapTransaction(updated as unknown as RawRow);
     },
 
-    delete: async (args) => {
-      const row = await d1
-        .prepare(`SELECT * FROM "Transaction" WHERE "id" = ? AND "userId" = ?`)
-        .bind(args.where.id, args.where.userId)
-        .first();
-      if (!row) throw new Error(`Transaction ${args.where.id} not found`);
-      await d1
-        .prepare(`DELETE FROM "Transaction" WHERE "id" = ? AND "userId" = ?`)
-        .bind(args.where.id, args.where.userId)
-        .run();
-      return mapTransaction(row as unknown as RawRow);
-    },
-
-    deleteMany: async (args) => {
-      const { userId, symbol, source } = args.where;
+    updateMany: async (args) => {
+      const live = liveRows(args.where);
       const r = await d1
-        .prepare(
-          `DELETE FROM "Transaction" WHERE "userId" = ? AND "symbol" = ?` + (source ? ` AND "source" = ?` : ""),
-        )
-        .bind(userId, symbol, ...(source ? [source] : []))
+        .prepare(`UPDATE "Transaction" SET "deletedAt" = ? WHERE ${live.sql}`)
+        .bind(iso(args.data.deletedAt), ...live.binds)
         .run();
       return { count: r.meta.changes ?? 0 };
     },
@@ -1816,7 +1803,7 @@ export function createD1Db(d1: D1Database): AppDb {
         )
         .join(", ");
       const { results } = await d1
-        .prepare(`SELECT * FROM "PortfolioSnapshot" WHERE "userId" = ? ORDER BY ${order}`)
+        .prepare(`SELECT * FROM "PortfolioSnapshot" WHERE "userId" = ? AND "deletedAt" IS NULL ORDER BY ${order}`)
         .bind(args.where.userId)
         .all();
       return (results as unknown as RawRow[]).map(mapPortfolioSnapshot);
@@ -1834,7 +1821,8 @@ export function createD1Db(d1: D1Database): AppDb {
              "costBasis" = excluded."costBasis",
              "totalPL" = excluded."totalPL",
              "dayPL" = excluded."dayPL",
-             "holdingsCount" = excluded."holdingsCount"`,
+             "holdingsCount" = excluded."holdingsCount",
+             "deletedAt" = NULL`,
         )
         .bind(
           crypto.randomUUID(),
@@ -1856,10 +1844,10 @@ export function createD1Db(d1: D1Database): AppDb {
       return mapPortfolioSnapshot(row as unknown as RawRow);
     },
 
-    deleteMany: async (args) => {
+    updateMany: async (args) => {
       const r = await d1
-        .prepare(`DELETE FROM "PortfolioSnapshot" WHERE "userId" = ?`)
-        .bind(args.where.userId)
+        .prepare(`UPDATE "PortfolioSnapshot" SET "deletedAt" = ? WHERE "userId" = ? AND "deletedAt" IS NULL`)
+        .bind(iso(args.data.deletedAt), args.where.userId)
         .run();
       return { count: r.meta.changes ?? 0 };
     },

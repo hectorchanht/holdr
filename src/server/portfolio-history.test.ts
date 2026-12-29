@@ -43,9 +43,9 @@ const buy = (symbol: string, quantity: number, price: number, daysAgo: number) =
 const snapshot = (date: string, marketValue: number) => {
   const v = { marketValue, costBasis: null };
   const key = { userId: "u1", date };
-  return db.portfolioSnapshot.upsert({ where: { userId_date: key }, create: { ...key, ...v }, update: v });
+  return db.portfolioSnapshot.upsert({ where: { userId_date: key }, create: { ...key, ...v }, update: { ...v, deletedAt: null } });
 };
-const snapshots = () => db.portfolioSnapshot.findMany({ where: { userId: "u1" }, orderBy: [{ date: "asc" }] });
+const snapshots = () => db.portfolioSnapshot.findMany({ where: { userId: "u1", deletedAt: null }, orderBy: [{ date: "asc" }] });
 
 beforeEach(() => {
   sqlite = freshSqlite("u1");

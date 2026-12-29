@@ -187,7 +187,7 @@ describe("D1 adapter on the migrated schema (seam)", () => {
     });
     await recomputeHolding(app, "u1", "manual", "AAPL");
     await recomputeHolding(app, "u1", "ibkr", "AAPL");
-    const holdings = await app.holding.findMany({ where: { userId: "u1" }, orderBy: { symbol: "asc" } });
+    const holdings = await app.holding.findMany({ where: { userId: "u1", deletedAt: null }, orderBy: { symbol: "asc" } });
     expect(holdings.map((h) => [h.source, h.symbol, h.quantity, h.avgCost]).sort()).toEqual([
       ["ibkr", "AAPL", 5, 120],
       ["manual", "AAPL", 10, 100],
@@ -201,7 +201,7 @@ describe("D1 adapter on the migrated schema (seam)", () => {
       const { checkFold } = createRequire(import.meta.url)(gatePath) as {
         checkFold: (i: unknown[], o: unknown[], opts: { keys: string[] }) => unknown[];
       };
-      const inputs = await app.transaction.findMany({ where: { userId: "u1" }, orderBy: [{ id: "asc" }] });
+      const inputs = await app.transaction.findMany({ where: { userId: "u1", deletedAt: null }, orderBy: [{ id: "asc" }] });
       expect(checkFold(inputs, holdings, { keys: ["symbol"] })).toEqual([]);
     }
   });
@@ -231,16 +231,19 @@ describe("D1 adapter on the migrated schema (seam)", () => {
     const app = createD1Db(d1Shim(sqlite));
     await app.holding.upsert({
       where: { userId_source_symbol: { userId: "u1", source: "manual", symbol: "MSFT" } },
-      update: { quantity: 1, avgCost: 1 },
+      update: { quantity: 1, avgCost: 1, deletedAt: null },
       create: { userId: "u1", source: "manual", symbol: "MSFT", quantity: 1, avgCost: 1 },
     });
     await app.holding.upsert({
       where: { userId_source_symbol: { userId: "u1", source: "ibkr", symbol: "MSFT" } },
-      update: { quantity: 2, avgCost: 2 },
+      update: { quantity: 2, avgCost: 2, deletedAt: null },
       create: { userId: "u1", source: "ibkr", symbol: "MSFT", quantity: 2, avgCost: 2 },
     });
-    await app.holding.deleteMany({ where: { userId: "u1", symbol: "MSFT", source: "manual" } });
-    const live = await app.holding.findMany({ where: { userId: "u1" }, orderBy: { symbol: "asc" } });
+    await app.holding.updateMany({
+      where: { userId: "u1", symbol: "MSFT", source: "manual", deletedAt: null },
+      data: { deletedAt: new Date() },
+    });
+    const live = await app.holding.findMany({ where: { userId: "u1", deletedAt: null }, orderBy: { symbol: "asc" } });
     expect(live.map((h) => h.source)).toEqual(["ibkr"]);
   });
 });

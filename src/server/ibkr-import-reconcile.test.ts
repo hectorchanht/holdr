@@ -21,11 +21,11 @@ const trade = (id: string, day: number, quantity: number, tradePrice: number | n
 });
 const position = (quantity: number, costBasisPrice: number | null): IbkrPositionInput[] => [{ symbol: "ACME", quantity, costBasisPrice }];
 const log = async () =>
-  (await db.transaction.findMany({ where: { userId: "u1", symbol: "ACME", source: "ibkr" }, orderBy: [{ executedAt: "asc" }] })).map(
+  (await db.transaction.findMany({ where: { userId: "u1", symbol: "ACME", source: "ibkr", deletedAt: null }, orderBy: [{ executedAt: "asc" }] })).map(
     (t) => [t.externalId, t.type, t.quantity, t.price],
   );
 const holding = async () => {
-  const h = (await db.holding.findMany({ where: { userId: "u1" }, orderBy: { symbol: "asc" } })).filter((x) => x.source === "ibkr");
+  const h = (await db.holding.findMany({ where: { userId: "u1", deletedAt: null }, orderBy: { symbol: "asc" } })).filter((x) => x.source === "ibkr");
   return h.map((x) => [x.symbol, x.quantity, x.avgCost]);
 };
 

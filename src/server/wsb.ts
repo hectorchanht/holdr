@@ -52,7 +52,7 @@ export async function computeFlair(
     await Promise.all(
       uniq.map((symbol) =>
         db.transaction.findMany({
-          where: { userId, symbol },
+          where: { userId, symbol, deletedAt: null },
           orderBy: [{ executedAt: "asc" }, { id: "asc" }],
         }),
       ),

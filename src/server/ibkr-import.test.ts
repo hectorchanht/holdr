@@ -33,7 +33,7 @@ function mockDb(allTxns: Txn[]) {
         ),
     },
     holding: {
-      deleteMany: async (args: unknown) => {
+      updateMany: async (args: unknown) => {
         state.deleted.push(args);
       },
       upsert: async (args: {
@@ -331,10 +331,9 @@ describe("importIbkrTrades tombstones (deleted trades stay deleted)", () => {
           inserted.push(args.data);
           return args.data;
         },
-        delete: async () => ({}),
       },
       holding: {
-        deleteMany: async () => ({}),
+        updateMany: async () => ({ count: 0 }),
         upsert: async (args: { create: unknown }) => args.create,
       },
     };
