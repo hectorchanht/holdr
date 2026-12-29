@@ -144,9 +144,13 @@ export interface BrokerCashFlowHistoryData {
   type: string;
 }
 
+/** One user's credential at one broker. */
+type BrokerCredentialKey = { userId_broker: { userId: string; broker: BrokerId } };
+
 export interface BrokerCredentialRow {
   id: string;
   userId: string;
+  broker: string;
   encToken: string;
   encQueryId: string;
   iv: string;
@@ -245,6 +249,8 @@ export interface PriceAlertRow {
 
 export interface PushSubscriptionRow {
   id: string;
+  /** Whose alerts this browser gets. */
+  userId: string;
   endpoint: string;
   p256dh: string;
   auth: string;
@@ -284,6 +290,8 @@ interface BulkInsertable<TData> {
    * broker syncs require the D1 binding.
    */
   deleteForBroker?(broker: BrokerId, prefix?: string): Promise<{ count: number }>;
+  /** One account's rows, by its whole key: a prefix of "…:12" would also take "…:123". */
+  deleteMany(args: { where: { broker: BrokerId; accountId: string } }): Promise<{ count: number }>;
   createMany(args: { data: Array<TData & { broker: BrokerId }> }): Promise<{ count: number }>;
 }
 
@@ -350,8 +358,9 @@ export interface AppDb {
     findMany(args: {
       orderBy: Array<{ symbol?: SortDir; accountId?: SortDir }>;
     }): Promise<BrokerPositionRow[]>;
-    /** Scoped delete — see BulkInsertable. Optional (D1 only). */
+    /** Scoped deletes — see BulkInsertable. deleteForBroker is D1 only. */
     deleteForBroker?(broker: BrokerId, prefix?: string): Promise<{ count: number }>;
+    deleteMany(args: { where: { broker: BrokerId; accountId: string } }): Promise<{ count: number }>;
     createMany(args: {
       data: Array<{
         broker: BrokerId;
@@ -367,20 +376,19 @@ export interface AppDb {
     }): Promise<{ count: number }>;
   };
   brokerCredential: {
-    findUnique(args: {
-      where: { userId: string };
-    }): Promise<BrokerCredentialRow | null>;
+    findUnique(args: { where: BrokerCredentialKey }): Promise<BrokerCredentialRow | null>;
     upsert(args: {
-      where: { userId: string };
+      where: BrokerCredentialKey;
       update: { encToken: string; encQueryId: string; iv: string };
       create: {
         userId: string;
+        broker: BrokerId;
         encToken: string;
         encQueryId: string;
         iv: string;
       };
     }): Promise<BrokerCredentialRow>;
-    delete(args: { where: { userId: string } }): Promise<BrokerCredentialRow>;
+    delete(args: { where: BrokerCredentialKey }): Promise<BrokerCredentialRow>;
   };
   brokerBackfill: {
     findUnique(args: {
@@ -639,11 +647,16 @@ export interface AppDb {
     // No delete: alerts soft-delete through update({ data: { deletedAt, active: false } }).
   };
   pushSubscription: {
-    findMany(): Promise<PushSubscriptionRow[]>;
-    create(args: {
-      data: { endpoint: string; p256dh: string; auth: string };
+    findMany(args: {
+      where: { userId?: string; endpoint?: string };
+    }): Promise<PushSubscriptionRow[]>;
+    /** One row per browser; `update` moves it to the user it now belongs to. */
+    upsert(args: {
+      where: { endpoint: string };
+      update: { userId: string; p256dh: string; auth: string };
+      create: { userId: string; endpoint: string; p256dh: string; auth: string };
     }): Promise<PushSubscriptionRow>;
-    delete(args: { where: { endpoint: string } }): Promise<PushSubscriptionRow>;
+    deleteMany(args: { where: { endpoint: string; userId?: string } }): Promise<{ count: number }>;
   };
   /**
    * Yahoo historical daily bars — price-history cache for the true value
@@ -755,6 +768,7 @@ function mapBrokerCredential(r: RawRow): BrokerCredentialRow {
   return {
     id: r.id as string,
     userId: r.userId as string,
+    broker: r.broker as string,
     encToken: r.encToken as string,
     encQueryId: r.encQueryId as string,
     iv: r.iv as string,
@@ -915,6 +929,7 @@ function mapPriceAlert(r: RawRow): PriceAlertRow {
 function mapPushSubscription(r: RawRow): PushSubscriptionRow {
   return {
     id: r.id as string,
+    userId: r.userId as string,
     endpoint: r.endpoint as string,
     p256dh: r.p256dh as string,
     auth: r.auth as string,
@@ -950,6 +965,16 @@ export function createD1Db(d1: D1Database): AppDb {
     return order ? ` ORDER BY ${order}` : "";
   };
 
+  const deleteAccount =
+    (table: "BrokerTrade" | "BrokerCashFlow" | "BrokerPosition") =>
+    async ({ where }: { where: { broker: BrokerId; accountId: string } }) => {
+      const r = await d1
+        .prepare(`DELETE FROM "${table}" WHERE "broker" = ? AND "accountId" = ?`)
+        .bind(where.broker, where.accountId)
+        .run();
+      return { count: r.meta.changes ?? 0 };
+    };
+
   const brokerTrade: AppDb["brokerTrade"] = {
     findMany: async (args) => {
       let sql = `SELECT * FROM "BrokerTrade"${orderClause(args.orderBy)}`;
@@ -970,6 +995,7 @@ export function createD1Db(d1: D1Database): AppDb {
         .run();
       return { count: r.meta.changes ?? 0 };
     },
+    deleteMany: deleteAccount("BrokerTrade"),
     createMany: async (args) => {
       const now = new Date().toISOString();
       let count = 0;
@@ -1028,6 +1054,7 @@ export function createD1Db(d1: D1Database): AppDb {
         .run();
       return { count: r.meta.changes ?? 0 };
     },
+    deleteMany: deleteAccount("BrokerCashFlow"),
     createMany: async (args) => {
       const now = new Date().toISOString();
       let count = 0;
@@ -1133,6 +1160,7 @@ export function createD1Db(d1: D1Database): AppDb {
         .run();
       return { count: r.meta.changes ?? 0 };
     },
+    deleteMany: deleteAccount("BrokerPosition"),
 
     createMany: async (args) => {
       // D1 has no bulk-insert API; sequential prepared statements are fine
@@ -1170,8 +1198,8 @@ export function createD1Db(d1: D1Database): AppDb {
   const brokerCredential: AppDb["brokerCredential"] = {
     findUnique: async (args) => {
       const row = await d1
-        .prepare(`SELECT * FROM "BrokerCredential" WHERE "userId" = ?`)
-        .bind(args.where.userId)
+        .prepare(`SELECT * FROM "BrokerCredential" WHERE "userId" = ? AND "broker" = ?`)
+        .bind(args.where.userId_broker.userId, args.where.userId_broker.broker)
         .first();
       return row ? mapBrokerCredential(row as unknown as RawRow) : null;
     },
@@ -1181,9 +1209,9 @@ export function createD1Db(d1: D1Database): AppDb {
       await d1
         .prepare(
           `INSERT INTO "BrokerCredential"
-             ("id", "userId", "encToken", "encQueryId", "iv", "createdAt", "updatedAt")
-           VALUES (?, ?, ?, ?, ?, ?, ?)
-           ON CONFLICT("userId") DO UPDATE SET
+             ("id", "userId", "broker", "encToken", "encQueryId", "iv", "createdAt", "updatedAt")
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT("userId", "broker") DO UPDATE SET
              "encToken" = excluded."encToken",
              "encQueryId" = excluded."encQueryId",
              "iv" = excluded."iv",
@@ -1192,6 +1220,7 @@ export function createD1Db(d1: D1Database): AppDb {
         .bind(
           crypto.randomUUID(),
           args.create.userId,
+          args.create.broker,
           args.create.encToken,
           args.create.encQueryId,
           args.create.iv,
@@ -1200,8 +1229,8 @@ export function createD1Db(d1: D1Database): AppDb {
         )
         .run();
       const row = await d1
-        .prepare(`SELECT * FROM "BrokerCredential" WHERE "userId" = ?`)
-        .bind(args.where.userId)
+        .prepare(`SELECT * FROM "BrokerCredential" WHERE "userId" = ? AND "broker" = ?`)
+        .bind(args.where.userId_broker.userId, args.where.userId_broker.broker)
         .first();
       if (!row) throw new Error(`upsert failed for broker credential`);
       return mapBrokerCredential(row as unknown as RawRow);
@@ -1209,13 +1238,13 @@ export function createD1Db(d1: D1Database): AppDb {
 
     delete: async (args) => {
       const row = await d1
-        .prepare(`SELECT * FROM "BrokerCredential" WHERE "userId" = ?`)
-        .bind(args.where.userId)
+        .prepare(`SELECT * FROM "BrokerCredential" WHERE "userId" = ? AND "broker" = ?`)
+        .bind(args.where.userId_broker.userId, args.where.userId_broker.broker)
         .first();
       if (!row) throw new Error(`Broker credential not found`);
       await d1
-        .prepare(`DELETE FROM "BrokerCredential" WHERE "userId" = ?`)
-        .bind(args.where.userId)
+        .prepare(`DELETE FROM "BrokerCredential" WHERE "userId" = ? AND "broker" = ?`)
+        .bind(args.where.userId_broker.userId, args.where.userId_broker.broker)
         .run();
       return mapBrokerCredential(row as unknown as RawRow);
     },
@@ -1946,48 +1975,38 @@ export function createD1Db(d1: D1Database): AppDb {
   };
 
   const pushSubscription: AppDb["pushSubscription"] = {
-    findMany: async () => {
+    findMany: async ({ where: w }) => {
       const { results } = await d1
-        .prepare(`SELECT * FROM "PushSubscription" ORDER BY "createdAt" DESC`)
+        .prepare(
+          `SELECT * FROM "PushSubscription"
+           WHERE (?1 IS NULL OR "userId" = ?1) AND (?2 IS NULL OR "endpoint" = ?2)
+           ORDER BY "createdAt" DESC`,
+        )
+        .bind(w.userId ?? null, w.endpoint ?? null)
         .all();
       return (results as unknown as RawRow[]).map(mapPushSubscription);
     },
-    create: async (args) => {
-      const d = args.data;
-      // Upsert by endpoint
-      const existing = await d1
-        .prepare(`SELECT * FROM "PushSubscription" WHERE "endpoint" = ?`)
-        .bind(d.endpoint)
-        .first();
-      if (existing) {
-        return mapPushSubscription(existing as unknown as RawRow);
-      }
-      const row: PushSubscriptionRow = {
-        id: crypto.randomUUID(),
-        endpoint: d.endpoint,
-        p256dh: d.p256dh,
-        auth: d.auth,
-        createdAt: new Date(),
-      };
-      await d1
-        .prepare(
-          `INSERT INTO "PushSubscription" ("id", "endpoint", "p256dh", "auth", "createdAt") VALUES (?, ?, ?, ?, ?)`,
-        )
-        .bind(row.id, row.endpoint, row.p256dh, row.auth, row.createdAt.toISOString())
-        .run();
-      return row;
-    },
-    delete: async (args) => {
+    upsert: async ({ create: c }) => {
       const row = await d1
-        .prepare(`SELECT * FROM "PushSubscription" WHERE "endpoint" = ?`)
-        .bind(args.where.endpoint)
+        .prepare(
+          `INSERT INTO "PushSubscription" ("id", "userId", "endpoint", "p256dh", "auth", "createdAt")
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT("endpoint") DO UPDATE SET
+             "userId" = excluded."userId",
+             "p256dh" = excluded."p256dh",
+             "auth" = excluded."auth"
+           RETURNING *`,
+        )
+        .bind(crypto.randomUUID(), c.userId, c.endpoint, c.p256dh, c.auth, new Date().toISOString())
         .first();
-      if (!row) throw new Error("PushSubscription not found");
-      await d1
-        .prepare(`DELETE FROM "PushSubscription" WHERE "endpoint" = ?`)
-        .bind(args.where.endpoint)
-        .run();
       return mapPushSubscription(row as unknown as RawRow);
+    },
+    deleteMany: async ({ where: w }) => {
+      const r = await d1
+        .prepare(`DELETE FROM "PushSubscription" WHERE "endpoint" = ?1 AND (?2 IS NULL OR "userId" = ?2)`)
+        .bind(w.endpoint, w.userId ?? null)
+        .run();
+      return { count: r.meta.changes ?? 0 };
     },
   };
 

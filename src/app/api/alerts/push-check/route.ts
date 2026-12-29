@@ -7,14 +7,14 @@ import { getQuotes } from "~/server/market";
 
 /**
  * Background alert checker — called by Cloudflare Cron Trigger.
- * Checks price alerts and sends push notifications.
+ * Checks price alerts and pushes each one to its owner's browsers.
  *
  * Configure cron in wrangler.jsonc triggers.
  */
 export async function GET(req: NextRequest) {
-  // Simple auth: require cron secret
-  const auth = req.headers.get("authorization");
-  if (auth !== `Bearer ${process.env.CRON_SECRET}`) {
+  // Without a configured secret nobody gets in: `Bearer undefined` is not a password.
+  const secret = process.env.CRON_SECRET;
+  if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -34,9 +34,6 @@ export async function GET(req: NextRequest) {
     const symbols = [...new Set(alerts.map((a) => a.symbol))];
     const quotes = await getQuotes(symbols);
     const priceMap = new Map(quotes.map((q) => [q.symbol, q.price]));
-
-    // Get push subscriptions
-    const subs = await db.pushSubscription.findMany();
 
     let triggered = 0;
     let pushed = 0;
@@ -65,7 +62,7 @@ export async function GET(req: NextRequest) {
         data: { triggeredAt: new Date(), lastPrice: price, active: false },
       });
 
-      // Send push to all subscribers
+      const subs = await db.pushSubscription.findMany({ where: { userId: alert.userId } });
       const title = `${alert.symbol} ${alert.direction === "above" ? "↑" : "↓"} $${price.toFixed(2)}`;
       const body = `Target ${alert.direction} $${alert.targetPrice.toFixed(2)} hit`;
       for (const sub of subs) {
@@ -77,11 +74,7 @@ export async function GET(req: NextRequest) {
         if (ok) pushed++;
         else {
           // Clean up dead subscription
-          try {
-            await db.pushSubscription.delete({ where: { endpoint: sub.endpoint } });
-          } catch {
-            /* ignore */
-          }
+          await db.pushSubscription.deleteMany({ where: { endpoint: sub.endpoint } });
         }
       }
     }

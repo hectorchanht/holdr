@@ -47,7 +47,7 @@ import { questradeRouter } from "./api/routers/questrade";
 import { webullRouter } from "./api/routers/webull";
 import { createTRPCRouter } from "./api/trpc";
 import { encryptCredentials } from "./crypto";
-import { createD1Db, type AppDb } from "./d1db";
+import { createD1Db, type AppDb, type BrokerId } from "./d1db";
 import { sha256Hex } from "./futu";
 import { FlexError } from "./ibkr";
 import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
@@ -61,13 +61,13 @@ let sqlite: DatabaseSync;
 let db: AppDb;
 const api = (userId?: string) => callAs(router, db, userId);
 
-/** Seed a saved credential directly. FK checks are off for this one insert:
- *  "<broker>:<userId>" keys cannot be saved normally (see KNOWN BUG below). */
-async function seedCred(key: string, token: string, second = "") {
+/** Seed a saved credential directly, named "<broker>:<userId>". */
+async function seedCred(name: string, token: string, second = "") {
+  const [broker, userId] = name.split(":") as [BrokerId, string];
   const enc = await encryptCredentials(token, second);
-  sqlite.exec("PRAGMA foreign_keys = OFF");
-  await db.brokerCredential.upsert({ where: { userId: key }, update: enc, create: { userId: key, ...enc } });
-  sqlite.exec("PRAGMA foreign_keys = ON");
+  await db.brokerCredential.upsert({
+    where: { userId_broker: { userId, broker } }, update: enc, create: { userId, broker, ...enc },
+  });
 }
 const positions = async () =>
   (await db.brokerPosition.findMany({ orderBy: [{ symbol: "asc" }] }))
@@ -376,21 +376,38 @@ describe("saving credentials", () => {
     expect(await api("u1").webull.savedCredentials()).toEqual({ saved: false });
   });
 
-  // KNOWN BUG: BrokerCredential.userId is a foreign key to User.id, but these
-  // three save under "<broker>:<userId>", which is no User — D1 enforces the
-  // key and rejects the insert, so "connect" can never succeed.
-  it("KNOWN BUG: Webull, Longbridge and Questrade saves hit the User foreign key", async () => {
-    const fk = /FOREIGN KEY constraint failed/;
-    await expect(api("u1").webull.saveCredentials(WB_KEYS)).rejects.toThrow(fk);
-    await expect(api("u1").longbridge.saveCredentials(LB_KEYS)).rejects.toThrow(fk);
-    await expect(api("u1").questrade.saveCredentials({ refreshToken: "t" })).rejects.toThrow(fk);
+  it("one user keeps a credential per broker, each cleared on its own", async () => {
+    const me = api("u1");
+    const saved = async (who = me) =>
+      Promise.all([who.ibkr, who.webull, who.longbridge, who.questrade].map(async (r) => (await r.savedCredentials()).saved));
+    await me.ibkr.saveCredentials({ token: "flex-token", queryId: "42" });
+    await me.webull.saveCredentials(WB_KEYS);
+    await me.longbridge.saveCredentials(LB_KEYS);
+    await me.questrade.saveCredentials({ refreshToken: "t" });
+    expect(await saved()).toEqual([true, true, true, true]);
+    expect(await saved(api("u2"))).toEqual([false, false, false, false]);
+    // Each broker reads back its own secret, never a neighbour's.
+    expect(await me.ibkr.exportCredentials()).toEqual({ token: "flex-token", queryId: "42" });
+    expect(await me.questrade.exportCredentials()).toMatchObject({ refreshToken: "rotated" });
+    await me.webull.sync();
+    expect(net.wbAccounts).toHaveBeenLastCalledWith(WB_KEYS);
+    await me.longbridge.sync();
+    expect(net.lbPositions).toHaveBeenLastCalledWith("lb-key", "lb-secret", "lb-token");
+
+    await me.webull.clearCredentials();
+    expect(await saved()).toEqual([true, false, true, true]);
   });
 
-  // KNOWN BUG (same cause): Questrade spends the old token first, then the
-  // failed save aborts the sync, so the rotated token never reaches the user.
-  it("KNOWN BUG: a logged-in Questrade sync burns the token and loses the new one", async () => {
-    await expect(api("u1").questrade.sync({ refreshToken: "pasted" })).rejects.toThrow(/FOREIGN KEY/);
-    expect(net.qtExchange).toHaveBeenCalledWith("pasted", { practice: false });
+  it("saving again replaces the broker's credential", async () => {
+    await api("u1").ibkr.saveCredentials({ token: "old", queryId: "1" });
+    await api("u1").ibkr.saveCredentials({ token: "new", queryId: "2" });
+    expect(await api("u1").ibkr.exportCredentials()).toEqual({ token: "new", queryId: "2" });
+  });
+
+  it("a signed-in Questrade sync with a pasted token keeps the rotated one", async () => {
+    const r = await api("u1").questrade.sync({ refreshToken: "pasted" });
+    expect(r.newRefreshToken).toBe("rotated");
+    expect((await api("u1").questrade.exportCredentials()).refreshToken).toBe("rotated");
   });
 });
 

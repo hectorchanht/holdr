@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { publicProcedure, createTRPCRouter } from "~/server/api/trpc";
+import { createTRPCRouter, protectedProcedure, publicProcedure } from "~/server/api/trpc";
 
 /**
- * Web Push subscriptions. Stores browser push endpoints so the
- * background alert checker can send notifications.
+ * Web Push subscriptions. Each browser's push endpoint belongs to the signed-in
+ * user who turned notifications on there, and only that user's alerts go to it.
  */
 export const pushRouter = createTRPCRouter({
-  subscribe: publicProcedure
+  subscribe: protectedProcedure
     .input(
       z.object({
         endpoint: z.string().url(),
@@ -15,21 +15,32 @@ export const pushRouter = createTRPCRouter({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await ctx.db.pushSubscription.create({ data: input });
+      const owned = { ...input, userId: ctx.session.user.id };
+      await ctx.db.pushSubscription.upsert({
+        where: { endpoint: input.endpoint },
+        update: owned,
+        create: owned,
+      });
       return { ok: true };
     }),
 
-  unsubscribe: publicProcedure
+  unsubscribe: protectedProcedure
     .input(z.object({ endpoint: z.string() }))
     .mutation(async ({ ctx, input }) => {
-      try {
-        await ctx.db.pushSubscription.delete({
-          where: { endpoint: input.endpoint },
-        });
-      } catch {
-        // Already gone — fine.
-      }
+      await ctx.db.pushSubscription.deleteMany({
+        where: { endpoint: input.endpoint, userId: ctx.session.user.id },
+      });
       return { ok: true };
+    }),
+
+  /** Whether this browser gets the caller's alerts: it may be subscribed for another account. */
+  status: protectedProcedure
+    .input(z.object({ endpoint: z.string() }))
+    .query(async ({ ctx, input }) => {
+      const rows = await ctx.db.pushSubscription.findMany({
+        where: { endpoint: input.endpoint, userId: ctx.session.user.id },
+      });
+      return { subscribed: rows.length > 0 };
     }),
 
   /** VAPID public key for the client to subscribe. */

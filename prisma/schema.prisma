@@ -223,7 +223,7 @@ model User {
     image         String?
     accounts      Account[]
     sessions      Session[]
-    brokerCredential BrokerCredential?
+    brokerCredentials BrokerCredential[]
     brokerBackfill   BrokerBackfill?
     brokerCashFlowHistory BrokerCashFlowHistory[]
     exchangeCredentials ExchangeCredential[]
@@ -234,20 +234,24 @@ model User {
     deletedTransactions DeletedTransaction[]
     holdings      Holding[]
     portfolioSnapshots PortfolioSnapshot[]
+    pushSubscriptions PushSubscription[]
 }
 
-// Per-user IBKR Flex credentials, AES-GCM encrypted (see src/server/crypto.ts).
-// The server only ever decrypts them transiently to run a sync; the IBKR
-// snapshot itself is never written to shared tables for logged-in users.
+// Per-user broker credentials, AES-GCM encrypted (see src/server/crypto.ts), one
+// row per (user, broker). The server only ever decrypts them transiently to run a
+// sync. IBKR fills both slots (Flex token, query id); the others pack theirs in.
 model BrokerCredential {
     id         String   @id @default(cuid())
-    userId     String   @unique
+    userId     String
+    broker     String // "ibkr" | "questrade" | "webull" | "longbridge"
     encToken   String
     encQueryId String
     iv         String
     createdAt  DateTime @default(now())
     updatedAt  DateTime @updatedAt
     user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@unique([userId, broker])
 }
 
 // History-backfill cursor for the IBKR Flex sync. IBKR caps every
@@ -419,15 +423,19 @@ model PriceAlert {
     @@index([userId, deletedAt])
 }
 
-// Web Push subscriptions for browser notifications.
+// Web Push subscriptions: one row per browser, owned by the user who turned
+// notifications on there last. Alerts go to their owner's browsers only.
 model PushSubscription {
+    // hard-delete: browser push endpoint, useless once unsubscribed or expired; the browser makes a new one (R3)
     id        String   @id @default(cuid())
+    userId    String
     endpoint  String   @unique
     p256dh    String
     auth      String
     createdAt DateTime @default(now())
+    user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-    @@index([endpoint])
+    @@index([userId])
 }
 
 // Yahoo historical daily bars: price-history cache for the true value curve.

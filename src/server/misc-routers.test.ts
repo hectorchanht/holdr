@@ -86,19 +86,51 @@ describe("ai.chat", () => {
 describe("push subscriptions", () => {
   const sub = { endpoint: "https://push.example.com/a", p256dh: "p", auth: "a" };
   const setup = () => {
-    const db = createD1Db(d1Shim(freshSqlite()));
-    return { db, api: createCallerFactory(pushRouter)(ctx(db)) };
+    const db = createD1Db(d1Shim(freshSqlite("u1", "u2")));
+    const as = (id?: string) =>
+      createCallerFactory(pushRouter)({
+        db, session: id ? { user: { id } } : null, headers: new Headers(),
+      } as never);
+    const rows = async () =>
+      (await db.pushSubscription.findMany({ where: {} })).map((s) => `${s.userId}|${s.endpoint}`).sort();
+    return { as, rows, api: as("u1") };
   };
 
   it("subscribing twice keeps one row; unsubscribing twice is fine", async () => {
-    const { db, api } = setup();
+    const { rows, api } = setup();
     await api.subscribe(sub);
     await api.subscribe(sub);
     await api.subscribe({ ...sub, endpoint: "https://push.example.com/b" });
-    expect(await db.pushSubscription.findMany()).toHaveLength(2);
+    expect(await rows()).toEqual(["u1|https://push.example.com/a", "u1|https://push.example.com/b"]);
     expect(await api.unsubscribe({ endpoint: sub.endpoint })).toEqual({ ok: true });
     expect(await api.unsubscribe({ endpoint: sub.endpoint })).toEqual({ ok: true });
-    expect((await db.pushSubscription.findMany()).map((s) => s.endpoint)).toEqual(["https://push.example.com/b"]);
+    expect(await rows()).toEqual(["u1|https://push.example.com/b"]);
+  });
+
+  it("a visitor can neither subscribe, unsubscribe nor look one up", async () => {
+    const { as, rows, api } = setup();
+    await api.subscribe(sub);
+    const visitor = as();
+    await expect(visitor.subscribe({ ...sub, endpoint: "https://push.example.com/x" })).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(visitor.unsubscribe({ endpoint: sub.endpoint })).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    await expect(visitor.status({ endpoint: sub.endpoint })).rejects.toMatchObject({ code: "UNAUTHORIZED" });
+    expect(await rows()).toEqual(["u1|https://push.example.com/a"]);
+  });
+
+  it("another user cannot remove or see the owner's subscription", async () => {
+    const { as, rows, api } = setup();
+    await api.subscribe(sub);
+    await as("u2").unsubscribe({ endpoint: sub.endpoint });
+    expect(await rows()).toEqual(["u1|https://push.example.com/a"]);
+    expect(await api.status({ endpoint: sub.endpoint })).toEqual({ subscribed: true });
+    expect(await as("u2").status({ endpoint: sub.endpoint })).toEqual({ subscribed: false });
+  });
+
+  it("a shared browser belongs to whoever turned notifications on last", async () => {
+    const { as, rows, api } = setup();
+    await api.subscribe(sub);
+    await as("u2").subscribe(sub);
+    expect(await rows()).toEqual(["u2|https://push.example.com/a"]);
   });
 
   it("rejects an endpoint that is not a URL", async () => {

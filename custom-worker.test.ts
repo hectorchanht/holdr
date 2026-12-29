@@ -9,19 +9,17 @@ vi.mock("./src/server/ibkr-backfill", () => ({ runBackfillWindow: h.backfill }))
 
 import worker from "./custom-worker";
 import { encryptCredentials } from "./src/server/crypto";
-import { createD1Db } from "./src/server/d1db";
+import { createD1Db, type BrokerId } from "./src/server/d1db";
 import { d1Shim, freshSqlite } from "./src/server/sqlite-d1.test-util";
 
 const KEY = Buffer.alloc(32, 7).toString("base64");
 let sqlite: DatabaseSync;
 
-async function seedCred(key: string, token: string, queryId: string) {
+async function seedCred(userId: string, token: string, queryId: string, broker: BrokerId = "ibkr") {
   const enc = await encryptCredentials(token, queryId);
-  sqlite.exec("PRAGMA foreign_keys = OFF"); // "<broker>:<userId>" keys are no User row
   await createD1Db(d1Shim(sqlite)).brokerCredential.upsert({
-    where: { userId: key }, update: enc, create: { userId: key, ...enc },
+    where: { userId_broker: { userId, broker } }, update: enc, create: { userId, broker, ...enc },
   });
-  sqlite.exec("PRAGMA foreign_keys = ON");
 }
 
 async function tick(env: Record<string, unknown> = {}) {
@@ -86,13 +84,12 @@ describe("scheduled", () => {
     expect(h.fetch).not.toHaveBeenCalled();
   });
 
-  // KNOWN BUG (latent): the query takes every BrokerCredential row, so a
-  // Webull/Longbridge/Questrade secret would be sent to IBKR as a Flex token.
-  // Today the User foreign key blocks saving those rows (see
-  // broker-routers.test.ts); fixing that key alone would switch this on.
-  it.fails("never hands another broker's secret to the IBKR backfill", async () => {
-    await seedCred("webull:u1", '{"appKey":"k","appSecret":"s"}', "");
+  // IBKR would receive a Webull/Longbridge/Questrade secret as a Flex token.
+  it("never hands another broker's secret to the IBKR backfill", async () => {
+    await seedCred("u1", '{"appKey":"k","appSecret":"s"}', "", "webull");
+    await seedCred("u2", "rotating", "https://api01/", "questrade");
+    await seedCred("u2", "t2", "q2");
     await tick();
-    expect(calls()).toEqual([]);
+    expect(calls()).toEqual([["u2", "t2", "q2"]]);
   });
 });

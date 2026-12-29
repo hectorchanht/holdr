@@ -159,14 +159,16 @@ describe("PushToggle", () => {
     server["push.vapidKey"] = () => ({ publicKey: "AQID" });
     server["push.subscribe"] = () => ({});
     server["push.unsubscribe"] = () => ({});
+    server["push.status"] = () => ({ subscribed: true });
   });
+  const isOn = () => (toggle() as HTMLInputElement).checked || toggle().getAttribute("aria-checked") === "true";
   afterEach(() => {
     delete (navigator as { serviceWorker?: unknown }).serviceWorker;
   });
 
   it("granting permission registers this browser with the server's key", async () => {
     const { reg } = browser("granted");
-    await mount(<PushToggle />);
+    await mount(<PushToggle />, USER);
     await click(toggle());
     expect(reg.pushManager.subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: new Uint8Array([1, 2, 3]) });
     expect(inputsOf("push.subscribe")).toEqual([{ endpoint: "https://push/1", p256dh: "p", auth: "a" }]);
@@ -174,14 +176,34 @@ describe("PushToggle", () => {
 
   it("a denied permission registers nothing", async () => {
     browser("denied");
-    await mount(<PushToggle />);
+    await mount(<PushToggle />, USER);
     await click(toggle());
     expect(inputsOf("push.subscribe")).toEqual([]);
   });
 
+  it("is off when this browser's subscription belongs to another account, and turning it on takes it over", async () => {
+    browser("granted", {});
+    server["push.status"] = () => ({ subscribed: false });
+    await mount(<PushToggle />, USER);
+    await settle();
+    expect(inputsOf("push.status")).toEqual([{ endpoint: "https://push/1" }]);
+    expect(isOn()).toBe(false);
+    await click(toggle());
+    expect(inputsOf("push.subscribe")).toEqual([{ endpoint: "https://push/1", p256dh: "p", auth: "a" }]);
+    expect(isOn()).toBe(true);
+  });
+
+  it("a visitor is asked to sign in, and nothing is sent", async () => {
+    browser("granted", {});
+    await mount(<PushToggle />);
+    expect(text()).toContain("Sign in to get push notifications");
+    expect(document.querySelector('a[href="/login"]')).not.toBeNull();
+    expect(inputsOf("push.status")).toEqual([]);
+  });
+
   it("turning it off removes the subscription on both sides", async () => {
     const { subscription } = browser("granted", {});
-    await mount(<PushToggle />);
+    await mount(<PushToggle />, USER);
     await settle();
     await click(toggle());
     expect(inputsOf("push.unsubscribe")).toEqual([{ endpoint: "https://push/1" }]);

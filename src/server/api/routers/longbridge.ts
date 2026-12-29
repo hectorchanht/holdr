@@ -25,8 +25,8 @@ import { deleteOwnRows, ownActivity, ownPositions } from "~/server/broker-rows";
  * Longbridge publishes an official cloud OpenAPI, so unlike Questrade there
  * is no rotating token: the user's App Key + App Secret + Access Token
  * (from open.longportapp.com → user center) are long-lived. They are
- * stored AES-GCM encrypted in the existing BrokerCredential table under a
- * namespaced key "longbridge:<userId>", with all three secrets packed as
+ * stored AES-GCM encrypted in the existing BrokerCredential table under
+ * (userId, "longbridge"), with all three secrets packed as
  * JSON into the token slot (encryptCredentials only has two slots).
  *
  * Storage design (no D1 migration needed):
@@ -46,7 +46,7 @@ import { deleteOwnRows, ownActivity, ownPositions } from "~/server/broker-rows";
 export const LB_PREFIX = "longbridge:";
 /** Per-user namespacing: rows are NEVER shared across users. */
 const lbAccountId = (userId: string, channel: string) => `${LB_PREFIX}${userId}:${channel}`;
-const lbCredKey = (userId: string) => `${LB_PREFIX}${userId}`;
+const lbCredKey = (userId: string) => ({ userId_broker: { userId, broker: "longbridge" as const } });
 
 const SETUP_HINT =
   "Longbridge is not connected. Log in at open.longportapp.com → user center → " +
@@ -120,7 +120,7 @@ export const longbridgeRouter = createTRPCRouter({
   status: publicProcedure.query(async ({ ctx }) => {
     const userId = ctx.session?.user?.id;
     const saved = userId
-      ? await ctx.db.brokerCredential.findUnique({ where: { userId: lbCredKey(userId) } })
+      ? await ctx.db.brokerCredential.findUnique({ where: lbCredKey(userId) })
       : null;
     return {
       configured: saved != null,
@@ -142,7 +142,7 @@ export const longbridgeRouter = createTRPCRouter({
 
     if (!creds && userId) {
       const row = await ctx.db.brokerCredential.findUnique({
-        where: { userId: lbCredKey(userId) },
+        where: lbCredKey(userId),
       });
       if (row) {
         try {
@@ -286,10 +286,11 @@ export const longbridgeRouter = createTRPCRouter({
         "",
       );
       await ctx.db.brokerCredential.upsert({
-        where: { userId: lbCredKey(userId) },
+        where: lbCredKey(userId),
         update: { encToken: enc.encToken, encQueryId: enc.encQueryId, iv: enc.iv },
         create: {
-          userId: lbCredKey(userId),
+          userId,
+          broker: "longbridge",
           encToken: enc.encToken,
           encQueryId: enc.encQueryId,
           iv: enc.iv,
@@ -301,7 +302,7 @@ export const longbridgeRouter = createTRPCRouter({
   /** Whether the caller has saved Longbridge credentials (never returns them). */
   savedCredentials: protectedProcedure.query(async ({ ctx }) => {
     const row = await ctx.db.brokerCredential.findUnique({
-      where: { userId: lbCredKey(ctx.session.user.id) } },
+      where: lbCredKey(ctx.session.user.id) },
     );
     return { saved: row != null };
   }),
@@ -310,9 +311,9 @@ export const longbridgeRouter = createTRPCRouter({
   clearCredentials: protectedProcedure.mutation(async ({ ctx }) => {
     const userId = ctx.session.user.id;
     const key = lbCredKey(userId);
-    const row = await ctx.db.brokerCredential.findUnique({ where: { userId: key } });
+    const row = await ctx.db.brokerCredential.findUnique({ where: key });
     if (row) {
-      await ctx.db.brokerCredential.delete({ where: { userId: key } });
+      await ctx.db.brokerCredential.delete({ where: key });
     }
     await deleteOwnRows(ctx.db, "longbridge", userId);
     return { cleared: true };

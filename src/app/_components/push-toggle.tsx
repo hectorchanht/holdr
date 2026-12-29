@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Switch } from "@astryxdesign/core";
+import { useSession } from "next-auth/react";
 
 import { api } from "~/trpc/react";
 import { AstryxScope } from "~/app/_components/astryx-scope";
@@ -16,9 +17,18 @@ function urlBase64ToUint8Array(base64: string): Uint8Array {
 export function PushToggle() {
   const [supported, setSupported] = useState(false);
   const [permission, setPermission] = useState<NotificationPermission>("default");
-  const [subscribed, setSubscribed] = useState(false);
+  /** The endpoint this browser is subscribed under, for whichever account. */
+  const [endpoint, setEndpoint] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const signedIn = useSession().status === "authenticated";
+  const utils = api.useUtils();
+  const statusQuery = api.push.status.useQuery(
+    { endpoint: endpoint ?? "" },
+    { enabled: signedIn && endpoint != null },
+  );
+  const subscribed = endpoint != null && statusQuery.data?.subscribed === true;
+  const notReady = statusQuery.isLoading;
   const vapidQuery = api.push.vapidKey.useQuery(undefined, { retry: false });
   const subscribeMut = api.push.subscribe.useMutation();
   const unsubscribeMut = api.push.unsubscribe.useMutation();
@@ -29,7 +39,7 @@ export function PushToggle() {
       setPermission(Notification.permission);
       navigator.serviceWorker.ready.then(async (reg) => {
         const sub = await reg.pushManager.getSubscription();
-        setSubscribed(!!sub);
+        setEndpoint(sub?.endpoint ?? null);
       }).catch(() => {
         /* push unavailable — toggle stays off */
       });
@@ -37,6 +47,16 @@ export function PushToggle() {
   }, []);
 
   if (!supported) return null;
+  if (!signedIn) {
+    return (
+      <a
+        href="/login"
+        className="text-xs text-zinc-600 underline underline-offset-2 dark:text-zinc-400"
+      >
+        Sign in to get push notifications
+      </a>
+    );
+  }
 
   const enable = async () => {
     if (!vapidQuery.data?.publicKey) return;
@@ -57,7 +77,8 @@ export function PushToggle() {
         p256dh: keys.p256dh!,
         auth: keys.auth!,
       });
-      setSubscribed(true);
+      utils.push.status.setData({ endpoint: sub.endpoint }, { subscribed: true });
+      setEndpoint(sub.endpoint);
     } finally {
       setBusy(false);
     }
@@ -72,7 +93,7 @@ export function PushToggle() {
         await unsubscribeMut.mutateAsync({ endpoint: sub.endpoint });
         await sub.unsubscribe();
       }
-      setSubscribed(false);
+      setEndpoint(null);
     } finally {
       setBusy(false);
     }
@@ -83,10 +104,10 @@ export function PushToggle() {
       <Switch
         label={busy ? "Push notifications: working" : "Push notifications"}
         value={subscribed}
-        isDisabled={busy || !vapidQuery.data}
+        isDisabled={busy || notReady || !vapidQuery.data}
         onChange={(checked) => {
           // Outcome guard: isDisabled is aria-only.
-          if (busy || !vapidQuery.data) return;
+          if (busy || notReady || !vapidQuery.data) return;
           void (checked ? enable() : disable());
         }}
       />

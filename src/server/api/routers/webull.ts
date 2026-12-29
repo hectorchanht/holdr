@@ -27,8 +27,7 @@ import { deleteOwnRows, ownActivity, ownPositions } from "~/server/broker-rows";
  *   clobber each other.
  * - The App Key/Secret authenticate EVERY request via HMAC-SHA1 signature
  *   (no session, no rotation). They are stored AES-GCM encrypted in the
- *   existing BrokerCredential table under a namespaced key
- *   "webull:<userId>" (IBKR uses the bare userId), reusing
+ *   existing BrokerCredential table under (userId, "webull"), reusing
  *   encryptCredentials(JSON.stringify({appKey, appSecret, accessToken?}), "").
  *
  * Webull has no server-side OAuth for individuals — the user pastes the App
@@ -39,7 +38,7 @@ import { deleteOwnRows, ownActivity, ownPositions } from "~/server/broker-rows";
 export const WB_PREFIX = "webull:";
 /** Per-user namespacing: rows are NEVER shared across users. */
 const wbAccountId = (userId: string, id: string) => `${WB_PREFIX}${userId}:${id}`;
-const wbCredKey = (userId: string) => `${WB_PREFIX}${userId}`;
+const wbCredKey = (userId: string) => ({ userId_broker: { userId, broker: "webull" as const } });
 
 const SETUP_HINT =
   "Webull is not connected. Go to developer.webull.com → apply for individual API access → " +
@@ -132,7 +131,7 @@ async function resolveCreds(
   }
   if (userId) {
     const row = await db.brokerCredential.findUnique({
-      where: { userId: wbCredKey(userId) },
+      where: wbCredKey(userId),
     });
     if (row) {
       try {
@@ -156,7 +155,7 @@ export const webullRouter = createTRPCRouter({
   status: publicProcedure.query(async ({ ctx }) => {
     const userId = ctx.session?.user?.id;
     const saved = userId
-      ? await ctx.db.brokerCredential.findUnique({ where: { userId: wbCredKey(userId) } })
+      ? await ctx.db.brokerCredential.findUnique({ where: wbCredKey(userId) })
       : null;
     return {
       configured: saved != null,
@@ -318,10 +317,11 @@ export const webullRouter = createTRPCRouter({
       });
       const enc = await encryptCredentials(payload, "");
       await ctx.db.brokerCredential.upsert({
-        where: { userId: wbCredKey(userId) },
+        where: wbCredKey(userId),
         update: { encToken: enc.encToken, encQueryId: enc.encQueryId, iv: enc.iv },
         create: {
-          userId: wbCredKey(userId),
+          userId,
+          broker: "webull",
           encToken: enc.encToken,
           encQueryId: enc.encQueryId,
           iv: enc.iv,
@@ -333,7 +333,7 @@ export const webullRouter = createTRPCRouter({
   /** Whether the caller has saved Webull credentials (never returns them). */
   savedCredentials: protectedProcedure.query(async ({ ctx }) => {
     const row = await ctx.db.brokerCredential.findUnique({
-      where: { userId: wbCredKey(ctx.session.user.id) },
+      where: wbCredKey(ctx.session.user.id),
     });
     return { saved: row != null };
   }),
@@ -342,9 +342,9 @@ export const webullRouter = createTRPCRouter({
   clearCredentials: protectedProcedure.mutation(async ({ ctx }) => {
     const userId = ctx.session.user.id;
     const key = wbCredKey(userId);
-    const row = await ctx.db.brokerCredential.findUnique({ where: { userId: key } });
+    const row = await ctx.db.brokerCredential.findUnique({ where: key });
     if (row) {
-      await ctx.db.brokerCredential.delete({ where: { userId: key } });
+      await ctx.db.brokerCredential.delete({ where: key });
     }
     await deleteOwnRows(ctx.db, "webull", userId);
     return { cleared: true };

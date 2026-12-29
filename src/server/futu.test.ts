@@ -9,7 +9,8 @@ import {
   ingestFutuPayload,
   sha256Hex,
 } from "./futu";
-import type { AppDb } from "~/server/d1db";
+import { createD1Db, type AppDb } from "~/server/d1db";
+import { d1Shim, freshSqlite } from "./sqlite-d1.test-util";
 
 /* ---------------- token helpers ---------------- */
 
@@ -235,16 +236,9 @@ function mockDb() {
   const tradeRows: Record<string, unknown>[] = [];
   const db = {
     brokerPosition: {
-      deleteForBroker: async (broker: string, prefix = "") => {
-        let n = 0;
-        for (let i = positionRows.length - 1; i >= 0; i--) {
-          const r = positionRows[i]!;
-          if (r.broker === broker && (r.accountId as string).startsWith(prefix)) {
-            positionRows.splice(i, 1);
-            n++;
-          }
-        }
-        return { count: n };
+      deleteMany: async ({ where: w }: { where: { broker: string; accountId: string } }) => {
+        const keep = positionRows.filter((r) => r.broker !== w.broker || r.accountId !== w.accountId);
+        return { count: positionRows.splice(0, positionRows.length, ...keep).length - keep.length };
       },
       createMany: async (args: { data: Record<string, unknown>[] }) => {
         positionRows.push(...args.data);
@@ -252,16 +246,9 @@ function mockDb() {
       },
     },
     brokerTrade: {
-      deleteForBroker: async (broker: string, prefix = "") => {
-        let n = 0;
-        for (let i = tradeRows.length - 1; i >= 0; i--) {
-          const r = tradeRows[i]!;
-          if (r.broker === broker && (r.accountId as string).startsWith(prefix)) {
-            tradeRows.splice(i, 1);
-            n++;
-          }
-        }
-        return { count: n };
+      deleteMany: async ({ where: w }: { where: { broker: string; accountId: string } }) => {
+        const keep = tradeRows.filter((r) => r.broker !== w.broker || r.accountId !== w.accountId);
+        return { count: tradeRows.splice(0, tradeRows.length, ...keep).length - keep.length };
       },
       createMany: async (args: { data: Record<string, unknown>[] }) => {
         tradeRows.push(...args.data);
@@ -345,17 +332,21 @@ describe("ingestFutuPayload", () => {
     ).toHaveLength(1);
   });
 
-  it("throws a clear error when scoped delete is unavailable", async () => {
-    const parsed = futuIngestSchema.parse(validPayload);
-    // Local-dev Prisma client: tables exist, but the D1-only scoped
-    // delete does not.
-    const prismaLike = {
-      brokerPosition: {},
-      brokerTrade: {},
-    } as unknown as AppDb;
-    await expect(ingestFutuPayload(prismaLike, "user-1", parsed)).rejects.toThrow(
-      /D1 binding/,
-    );
+  it("syncing account 12 leaves account 123 alone (real D1 SQL)", async () => {
+    const db = createD1Db(d1Shim(freshSqlite("u1")));
+    const account = (accountId: string, symbol: string) => ({
+      accountId,
+      positions: [{ symbol, currency: "USD", quantity: 1 }],
+      trades: [{ symbol, side: "BUY", quantity: 1, price: 1, currency: "USD", tradeDate: "20260115" }],
+    });
+    const sync = (...accounts: object[]) =>
+      ingestFutuPayload(db, "u1", futuIngestSchema.parse({ version: 1, accounts }));
+    await sync(account("12", "OLD"), account("123", "KEEP"));
+    await sync(account("12", "NEW"));
+    const seen = (rows: { accountId: string; symbol: string }[]) => rows.map((r) => `${r.accountId}|${r.symbol}`).sort();
+    const want = ["futu:u1:123|KEEP", "futu:u1:12|NEW"];
+    expect(seen(await db.brokerPosition.findMany({ orderBy: [{ symbol: "asc" }] }))).toEqual(want);
+    expect(seen(await db.brokerTrade.findMany({ orderBy: [{ tradeDate: "asc" }] }))).toEqual(want);
   });
 });
 

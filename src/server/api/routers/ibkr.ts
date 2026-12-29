@@ -85,6 +85,8 @@ const syncInput = z
   })
   .optional();
 
+const credKey = (userId: string) => ({ userId_broker: { userId, broker: "ibkr" as const } });
+
 export const ibkrRouter = createTRPCRouter({
   status: publicProcedure.query(async ({ ctx }) => {
     const cfg = getFlexConfig(ctx.session?.user?.email);
@@ -118,7 +120,7 @@ export const ibkrRouter = createTRPCRouter({
     } else {
       if (userId) {
         const row = await ctx.db.brokerCredential.findUnique({
-          where: { userId },
+          where: credKey(userId),
         });
         if (row) {
           try {
@@ -338,7 +340,7 @@ export const ibkrRouter = createTRPCRouter({
       // Throws a clear error when CREDENTIALS_KEY is not configured.
       const enc = await encryptCredentials(input.token, input.queryId);
       await ctx.db.brokerCredential.upsert({
-        where: { userId },
+        where: credKey(userId),
         update: {
           encToken: enc.encToken,
           encQueryId: enc.encQueryId,
@@ -346,6 +348,7 @@ export const ibkrRouter = createTRPCRouter({
         },
         create: {
           userId,
+          broker: "ibkr",
           encToken: enc.encToken,
           encQueryId: enc.encQueryId,
           iv: enc.iv,
@@ -357,7 +360,7 @@ export const ibkrRouter = createTRPCRouter({
   /** Whether the caller has saved IBKR credentials (never returns them). */
   savedCredentials: protectedProcedure.query(async ({ ctx }) => {
     const row = await ctx.db.brokerCredential.findUnique({
-      where: { userId: ctx.session.user.id },
+      where: credKey(ctx.session.user.id),
     });
     return { saved: row != null };
   }),
@@ -371,7 +374,7 @@ export const ibkrRouter = createTRPCRouter({
    */
   exportCredentials: protectedProcedure.query(async ({ ctx }) => {
     const row = await ctx.db.brokerCredential.findUnique({
-      where: { userId: ctx.session.user.id },
+      where: credKey(ctx.session.user.id),
     });
     if (!row) {
       throw new TRPCError({
@@ -386,11 +389,11 @@ export const ibkrRouter = createTRPCRouter({
   /** Delete the caller's saved IBKR credentials. */
   clearCredentials: protectedProcedure.mutation(async ({ ctx }) => {
     const row = await ctx.db.brokerCredential.findUnique({
-      where: { userId: ctx.session.user.id },
+      where: credKey(ctx.session.user.id),
     });
     if (row) {
       await ctx.db.brokerCredential.delete({
-        where: { userId: ctx.session.user.id },
+        where: credKey(ctx.session.user.id),
       });
     }
     return { cleared: true };

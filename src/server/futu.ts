@@ -141,25 +141,13 @@ export interface FutuIngestSummary {
  * Questrade sync): each account's existing rows are deleted, then the fresh
  * snapshot is inserted. Idempotent — re-running a sync changes nothing.
  *
- * Requires the D1 binding (deleteForBroker); throws a clear error
- * when the scoped delete is unavailable (e.g. local Prisma dev client).
+ * The delete names the whole account key: account 12 must not take 123 along.
  */
 export async function ingestFutuPayload(
   db: AppDb,
   userId: string,
   payload: FutuIngestPayload,
 ): Promise<FutuIngestSummary> {
-  const bp = db.brokerPosition;
-  const bt = db.brokerTrade;
-  if (
-    typeof bp?.deleteForBroker !== "function" ||
-    typeof bt?.deleteForBroker !== "function"
-  ) {
-    throw new Error(
-      "Futu ingest requires the D1 binding (scoped delete unavailable).",
-    );
-  }
-
   const summary: FutuIngestSummary = {
     accounts: 0,
     positions: 0,
@@ -169,8 +157,9 @@ export async function ingestFutuPayload(
 
   for (const acct of payload.accounts) {
     const key = futuAccountKey(userId, acct.accountId);
-    await bp.deleteForBroker("futu", key);
-    await bt.deleteForBroker("futu", key);
+    const account = { where: { broker: "futu" as const, accountId: key } };
+    await db.brokerPosition.deleteMany(account);
+    await db.brokerTrade.deleteMany(account);
 
     if (acct.positions.length > 0) {
       await db.brokerPosition.createMany({

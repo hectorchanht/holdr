@@ -37,14 +37,14 @@ async function runBackfillTick(env: CloudflareEnv): Promise<void> {
     console.log("backfill tick: no D1 binding");
     return;
   }
-  // Users with saved IBKR credentials whose backfill hasn't finished
-  // (no row yet, or doneAt still null).
+  // Users with saved IBKR credentials whose backfill hasn't finished (no row
+  // yet, or doneAt still null). Other brokers' secrets must never reach IBKR.
   const { results } = await d1
     .prepare(
       `SELECT c."userId", c."iv", c."encToken", c."encQueryId"
        FROM "BrokerCredential" c
        LEFT JOIN "BrokerBackfill" b ON b."userId" = c."userId"
-       WHERE b."doneAt" IS NULL`,
+       WHERE c."broker" = 'ibkr' AND b."doneAt" IS NULL`,
     )
     .all<BackfillUser>();
   if (results.length === 0) {

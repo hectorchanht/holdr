@@ -37,16 +37,14 @@ import { decryptCredentials, encryptCredentials } from "~/server/crypto";
  *   session returns its data to the browser and stores nothing.
  * - Refresh tokens rotate on EVERY exchange, so env secrets can't work.
  *   They are stored AES-GCM encrypted in the existing BrokerCredential
- *   table under a namespaced key "questrade:<userId>" (IBKR uses the bare
- *   userId), reusing encryptCredentials(refreshToken, apiServer).
+ *   table under (userId, "questrade"), reusing encryptCredentials(refreshToken, apiServer).
  *
  * Currency: accounts routinely hold CAD and USD. Totals are computed PER
  * CURRENCY and never summed across currencies; the shared analytics
  * converts to USD with explicit FX rates (see ibkr-analytics).
  */
 
-export const QT_PREFIX = "questrade:";
-const qtCredKey = (userId: string) => `${QT_PREFIX}${userId}`;
+const qtCredKey = (userId: string) => ({ userId_broker: { userId, broker: "questrade" as const } });
 
 const SETUP_HINT =
   "Questrade is not connected. Log in to Questrade → top-right menu → API centre → " +
@@ -89,7 +87,7 @@ export const questradeRouter = createTRPCRouter({
   status: publicProcedure.query(async ({ ctx }) => {
     const userId = ctx.session?.user?.id;
     const saved = userId
-      ? await ctx.db.brokerCredential.findUnique({ where: { userId: qtCredKey(userId) } })
+      ? await ctx.db.brokerCredential.findUnique({ where: qtCredKey(userId) })
       : null;
     return {
       configured: saved != null,
@@ -108,7 +106,7 @@ export const questradeRouter = createTRPCRouter({
 
     if (!refreshToken && userId) {
       const row = await ctx.db.brokerCredential.findUnique({
-        where: { userId: qtCredKey(userId) },
+        where: qtCredKey(userId),
       });
       if (row) {
         try {
@@ -137,10 +135,11 @@ export const questradeRouter = createTRPCRouter({
     if (userId) {
       const enc = await encryptCredentials(creds.refreshToken, creds.apiServer);
       await ctx.db.brokerCredential.upsert({
-        where: { userId: qtCredKey(userId) },
+        where: qtCredKey(userId),
         update: { encToken: enc.encToken, encQueryId: enc.encQueryId, iv: enc.iv },
         create: {
-          userId: qtCredKey(userId),
+          userId,
+          broker: "questrade",
           encToken: enc.encToken,
           encQueryId: enc.encQueryId,
           iv: enc.iv,
@@ -366,10 +365,11 @@ export const questradeRouter = createTRPCRouter({
       const userId = ctx.session.user.id;
       const enc = await encryptCredentials(creds.refreshToken, creds.apiServer);
       await ctx.db.brokerCredential.upsert({
-        where: { userId: qtCredKey(userId) },
+        where: qtCredKey(userId),
         update: { encToken: enc.encToken, encQueryId: enc.encQueryId, iv: enc.iv },
         create: {
-          userId: qtCredKey(userId),
+          userId,
+          broker: "questrade",
           encToken: enc.encToken,
           encQueryId: enc.encQueryId,
           iv: enc.iv,
@@ -381,7 +381,7 @@ export const questradeRouter = createTRPCRouter({
   /** Whether the caller has saved Questrade credentials (never returns them). */
   savedCredentials: protectedProcedure.query(async ({ ctx }) => {
     const row = await ctx.db.brokerCredential.findUnique({
-      where: { userId: qtCredKey(ctx.session.user.id) },
+      where: qtCredKey(ctx.session.user.id),
     });
     return { saved: row != null };
   }),
@@ -394,7 +394,7 @@ export const questradeRouter = createTRPCRouter({
    */
   exportCredentials: protectedProcedure.query(async ({ ctx }) => {
     const row = await ctx.db.brokerCredential.findUnique({
-      where: { userId: qtCredKey(ctx.session.user.id) },
+      where: qtCredKey(ctx.session.user.id),
     });
     if (!row) {
       throw new TRPCError({ code: "NOT_FOUND", message: "No saved credentials" });
@@ -406,9 +406,9 @@ export const questradeRouter = createTRPCRouter({
   /** Delete the caller's saved Questrade credentials. */
   clearCredentials: protectedProcedure.mutation(async ({ ctx }) => {
     const key = qtCredKey(ctx.session.user.id);
-    const row = await ctx.db.brokerCredential.findUnique({ where: { userId: key } });
+    const row = await ctx.db.brokerCredential.findUnique({ where: key });
     if (row) {
-      await ctx.db.brokerCredential.delete({ where: { userId: key } });
+      await ctx.db.brokerCredential.delete({ where: key });
     }
     return { cleared: true };
   }),
