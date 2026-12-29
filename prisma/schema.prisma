@@ -64,11 +64,13 @@ model Transaction {
     // Null for manual rows.
     externalId String?
 
-    createdAt DateTime @default(now())
+    createdAt DateTime  @default(now())
+    deletedAt DateTime? // soft delete (R3, conv-575): reads filter deletedAt null
 
     user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-    @@unique([userId, externalId])
+    // (userId, externalId) is unique among LIVE rows only. Prisma cannot say that:
+    // the index is Transaction_userId_externalId_live_key in the migrations.
     @@index([userId, source, symbol])
     @@index([userId, executedAt])
 }
@@ -398,6 +400,7 @@ model PortfolioSnapshot {
     dayPL         Float?
     holdingsCount Int      @default(0)
     createdAt     DateTime @default(now())
+    deletedAt     DateTime? // soft delete (R3, conv-575): recording the same day again revives the row
     user       User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
     @@unique([userId, date])
