@@ -139,8 +139,8 @@ account configured, the card shows a connect form: paste your Flex token +
 query ID once and it's remembered in your browser (localStorage). The app
 auto-syncs on page load when the cached data is stale ("self update"). Your
 token is sent to IBKR only when syncing and is never stored on the server.
-If the server *does* have an account configured (env vars below), a signed-in
-user can sync it into their own account; a visitor cannot.
+If the server *does* have an account configured (env vars below), only the
+user named by `IBKR_FLEX_USER_EMAIL` can sync it, into their own account.
 
 One-time setup in Client Portal (per user):
 
@@ -151,8 +151,8 @@ One-time setup in Client Portal (per user):
    generate a token (lasts up to ~1 year; set a reminder to rotate).
 3. Either:
    - paste both into the app's connect form (browser-kept, per user), or
-   - set `IBKR_FLEX_TOKEN` and `IBKR_FLEX_QUERY_ID` as Worker secrets /
-     `.env` vars for the server-wide account.
+   - set `IBKR_FLEX_TOKEN`, `IBKR_FLEX_QUERY_ID` and `IBKR_FLEX_USER_EMAIL`
+     (the sign-in email of the account's owner) as Worker secrets / `.env` vars.
 
 The sync pulls positions, trade executions and cash movements; the analysis
 view shows realized P/L (IBKR FIFO), dividends, commissions paid, per-symbol

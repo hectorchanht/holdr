@@ -10,6 +10,8 @@ declare global {
     IBKR_FLEX_TOKEN?: string;
     /** IBKR Flex Query ID (optional; set in dashboard Variables). */
     IBKR_FLEX_QUERY_ID?: string;
+    /** Sign-in email of the one user who may sync the IBKR account above. */
+    IBKR_FLEX_USER_EMAIL?: string;
     /** Finnhub API key for real-time quotes (optional; dashboard Variables). */
     FINNHUB_API_KEY?: string;
     /** Resend API key for magic-link sign-in emails (optional; dashboard Secrets). */

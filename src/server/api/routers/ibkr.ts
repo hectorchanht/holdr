@@ -45,20 +45,30 @@ async function analyticsWithNames(
 const SETUP_HINT =
   "IBKR is not connected. In Client Portal: Reports > Flex Queries (create an Activity query with the Open Positions, Trades and Cash Transactions sections, note its ID), then Settings > Reporting > Flex Web Service (generate a token). Set IBKR_FLEX_TOKEN and IBKR_FLEX_QUERY_ID as environment variables/secrets — or paste your token + query ID below; it stays in your browser and is only sent to IBKR when you sync.";
 
-export function getFlexConfig(): { token: string; queryId: string } | null {
+/** The env IBKR account, for the one user it names. Anyone can sign up, so
+ *  being signed in is not enough. */
+function getFlexConfig(
+  email: string | null | undefined,
+): { token: string; queryId: string } | null {
   let token: unknown;
   let queryId: unknown;
+  let owner: unknown;
   try {
     // On Cloudflare Workers, dashboard env vars/secrets live on the
     // worker env (process.env is not reliable there).
     const cfEnv = getCloudflareContext().env;
     token = cfEnv.IBKR_FLEX_TOKEN;
     queryId = cfEnv.IBKR_FLEX_QUERY_ID;
+    owner = cfEnv.IBKR_FLEX_USER_EMAIL;
   } catch {
     // Not in a worker request scope — local dev falls through to process.env.
   }
   token ??= process.env.IBKR_FLEX_TOKEN;
   queryId ??= process.env.IBKR_FLEX_QUERY_ID;
+  owner ??= process.env.IBKR_FLEX_USER_EMAIL;
+  if (!email || typeof owner !== "string" || owner.toLowerCase() !== email.toLowerCase()) {
+    return null;
+  }
   if (typeof token !== "string" || !token || typeof queryId !== "string" || !queryId) {
     return null;
   }
@@ -69,7 +79,7 @@ const syncInput = z
   .object({
     // Per-user credentials. Sent transiently: used for this sync only,
     // never written to the database. When omitted, the server-wide
-    // IBKR_FLEX_TOKEN / IBKR_FLEX_QUERY_ID config is used instead.
+    // IBKR_FLEX_* config is used instead, for its owner only.
     token: z.string().min(1),
     queryId: z.string().min(1),
   })
@@ -77,7 +87,7 @@ const syncInput = z
 
 export const ibkrRouter = createTRPCRouter({
   status: publicProcedure.query(async ({ ctx }) => {
-    const cfg = getFlexConfig();
+    const cfg = getFlexConfig(ctx.session?.user?.email);
     const userId = ctx.session?.user?.id;
     const rows = ownRows(
       await ctx.db.brokerPosition.findMany({ orderBy: [{ symbol: "asc" }] }),
@@ -112,8 +122,8 @@ export const ibkrRouter = createTRPCRouter({
     // 2. Saved credentials: a logged-in user with stored (encrypted) creds
     //    can sync without re-pasting — still transient (persisted:false).
     // 3. Server mode: the env-configured account, snapshotted to D1 for the
-    //    signed-in user (being phased out; dashboard no longer exposes it).
-    //    Never for a visitor: it is the server owner's account.
+    //    user IBKR_FLEX_USER_EMAIL names, and nobody else (being phased
+    //    out; dashboard no longer exposes it).
     const userId = ctx.session?.user?.id;
     let token: string | undefined;
     let queryId: string | undefined;
@@ -151,7 +161,9 @@ export const ibkrRouter = createTRPCRouter({
     }
 
     const cfg =
-      token && queryId ? { token, queryId } : userId ? getFlexConfig() : null;
+      token && queryId
+        ? { token, queryId }
+        : getFlexConfig(ctx.session?.user?.email);
     if (!cfg) {
       throw new TRPCError({ code: "PRECONDITION_FAILED", message: SETUP_HINT });
     }

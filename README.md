@@ -135,8 +135,8 @@ Dashboard 有一張 **Interactive Brokers** 卡，經 IBKR 的 **Flex Web Servic
 query ID 一次，瀏覽器便會記住（localStorage）。當 cache 資料過時，
 app 會在頁面載入時自動 sync（「self update」）。你的
 token 只在 sync 時傳送給 IBKR，絕不儲存在 server。
-如果 server *已經*設定帳戶（見下面的 env 變數），則已登入
-用戶可將其 sync 至自己帳戶；訪客不可。
+如果 server *已經*設定帳戶（見下面的 env 變數），則只有
+`IBKR_FLEX_USER_EMAIL` 所指用戶可將其 sync 至自己帳戶。
 
 在 Client Portal 的一次性設定（每位用戶）：
 
@@ -147,8 +147,8 @@ token 只在 sync 時傳送給 IBKR，絕不儲存在 server。
    產生 token（有效期最長約 ~1 年；請設定提醒以便更換）。
 3. 二選一：
    - 將兩者貼入 app 的連接表格（由瀏覽器保存，每位用戶各自設定），或
-   - 將 `IBKR_FLEX_TOKEN` 及 `IBKR_FLEX_QUERY_ID` 設為 Worker secret /
-     `.env` 變數，作為整個 server 共用的帳戶。
+   - 將 `IBKR_FLEX_TOKEN`、`IBKR_FLEX_QUERY_ID` 及 `IBKR_FLEX_USER_EMAIL`
+     （帳戶持有人的登入 email）設為 Worker secret / `.env` 變數。
 
 Sync 會擷取倉位、交易執行紀錄及現金流動；分析
 畫面顯示已實現盈虧（IBKR FIFO）、股息、已付佣金、按代號

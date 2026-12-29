@@ -66,7 +66,7 @@ let db: AppDb;
 const api = (userId?: string) =>
   createCallerFactory(router)({
     db,
-    session: userId ? { user: { id: userId }, expires: "2099-01-01" } : null,
+    session: userId ? { user: { id: userId, email: `${userId}@example.com` }, expires: "2099-01-01" } : null,
     headers: new Headers(),
   } as never);
 
@@ -100,6 +100,7 @@ beforeEach(() => {
   process.env.CREDENTIALS_KEY = Buffer.alloc(32, 7).toString("base64");
   delete process.env.IBKR_FLEX_TOKEN;
   delete process.env.IBKR_FLEX_QUERY_ID;
+  delete process.env.IBKR_FLEX_USER_EMAIL;
   sqlite = freshSqlite();
   sqlite.exec(`INSERT INTO "User" ("id","email") VALUES ('u1','u1@example.com'),('u2','u2@example.com')`);
   db = createD1Db(d1Shim(sqlite));
@@ -421,16 +422,25 @@ describe("ibkr sync", () => {
   it("server mode replaces the user's IBKR rows and leaves everyone else's", async () => {
     process.env.IBKR_FLEX_TOKEN = "env-t";
     process.env.IBKR_FLEX_QUERY_ID = "env-q";
+    process.env.IBKR_FLEX_USER_EMAIL = "U1@example.com";
     await seedPosition("ibkr", "ibkr:u1:U1", "OLD");
     await seedPosition("ibkr", "ibkr:u2:U2", "THEIRS");
     await seedPosition("futu", "futu:u1:9", "FUTU");
     net.flex.mockResolvedValue(flexResult);
-    // The env account is the server owner's: a visitor never gets it.
+    // Anyone can sign up, so the env account syncs for its named owner only.
     await expect(api().ibkr.sync()).rejects.toThrow(/IBKR is not connected/);
+    await expect(api("u2").ibkr.sync()).rejects.toThrow(/IBKR is not connected/);
     expect(net.flex).not.toHaveBeenCalled();
     expect((await api("u1").ibkr.sync()).persisted).toBe(true);
     expect(net.flex).toHaveBeenCalledWith("env-t", "env-q");
     expect(await positions()).toEqual(["futu|futu:u1:9|FUTU|1", "ibkr|ibkr:u1:U1|AAPL|5", "ibkr|ibkr:u2:U2|THEIRS|1"]);
+  });
+
+  it("server mode without a named owner syncs for nobody", async () => {
+    process.env.IBKR_FLEX_TOKEN = "env-t";
+    process.env.IBKR_FLEX_QUERY_ID = "env-q";
+    await expect(api("u1").ibkr.sync()).rejects.toThrow(/IBKR is not connected/);
+    expect(net.flex).not.toHaveBeenCalled();
   });
 
   it("a failed history window does not fail the main sync", async () => {

@@ -17,7 +17,11 @@ const [cmd, ...rest] = process.argv.slice(2);
 const where = rest.includes("--remote") ? "--remote" : "--local";
 const opt = (n) => { const i = rest.indexOf(n); return i >= 0 ? rest[i + 1] : null; };
 
+// Every query here only reads, so one that fails in transit is safe to repeat.
 function q(sql) {
+  try { return read(sql); } catch { return read(sql); }
+}
+function read(sql) {
   const out = execFileSync("npx", ["wrangler", "d1", "execute", DB, where, "--json", "--command", sql], {
     encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], maxBuffer: 64 << 20,
   });
@@ -46,8 +50,16 @@ function snapshot() {
     bare[t] = row(`SELECT COUNT(*) n FROM "${t}" WHERE "broker" = 'ibkr' AND "accountId" NOT LIKE 'ibkr:%'`).n;
   }
   const ibkrUsers = row(`SELECT COUNT(*) n FROM (SELECT "userId" FROM "BrokerBackfill" UNION SELECT "userId" FROM "BrokerCredential" WHERE instr("userId", ':') = 0)`).n;
+  // Is the person taking the log over the one who writes this repo? The author's
+  // address is already public in the commit; only yes/no leaves this script.
+  const author = execFileSync("git", ["log", "-1", "--format=%ae"], { encoding: "utf8" }).trim().replaceAll("'", "''");
+  const owner = migrated
+    ? `SELECT "userId" FROM "Transaction"`
+    : `SELECT "userId" FROM "BrokerBackfill" UNION SELECT "userId" FROM "BrokerCredential" WHERE instr("userId", ':') = 0`;
+  const ownerIsAuthor = row(`SELECT COUNT(*) n FROM "User" WHERE lower("email") = lower('${author}') AND "id" IN (${owner})`).n === 1;
+  const bareQuestrade = row(`SELECT COUNT(*) n FROM "BrokerPosition" WHERE "broker" = 'questrade' AND "accountId" NOT LIKE 'questrade:%:%'`).n;
   const soleAccount = row(`SELECT COUNT(*) = 1 n FROM "User"`).n === 1;
-  return { migrated, counts, owners, bare, ibkrUsers, soleAccount, sums };
+  return { migrated, counts, owners, bare, ibkrUsers, ownerIsAuthor, bareQuestrade, soleAccount, sums };
 }
 const show = ({ sums: _private, ...s }) => JSON.stringify(s);
 
