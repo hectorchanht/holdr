@@ -1,0 +1,53 @@
+name: cf-wildcard-dns
+# TEMPORARY, branch-only, never merged (agent-board ticket audit-d 2026-12-31). The registrar's parking records
+# "*.holdr.lol" and "*.moneyrate.lol" (CNAME pixie.porkbun.com, proxied) answer every made-up subdomain with 525.
+# "[list]" in the commit message only reads; "[apply]" deletes exactly those two records and puts one back
+# when the site next to it stops answering.
+on:
+  push:
+    branches: [cf-wildcard-dns]
+permissions:
+  contents: read
+concurrency:
+  group: cf-wildcard-dns
+  cancel-in-progress: false
+jobs:
+  dns:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: List, and delete the two parking wildcards when asked
+        env:
+          TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          set -euo pipefail
+          api() { # method path [json]
+            curl -sS -m 30 -X "$1" "https://api.cloudflare.com/client/v4$2" -H "Authorization: Bearer $TOKEN" \
+              -H 'Content-Type: application/json' ${3:+--data "$3"}
+          }
+          die() { echo "::error::$1"; exit 1; }
+          up() { for i in 1 2 3 4 5 6; do [ "$(curl -sS -o /dev/null -m 20 -w '%{http_code}' "https://$1/" || true)" = 200 ] && return 0; sleep 5; done; return 1; }
+          zones=$(api GET "/zones?per_page=50")
+          jq -e .success <<<"$zones" >/dev/null || die "zones unreadable: $(jq -c .errors <<<"$zones")"
+          echo "zones: $(jq -r '[.result[].name]|sort|join(" ")' <<<"$zones")"
+          for z in $(jq -r '.result[].name' <<<"$zones"); do
+            zid=$(jq -r --arg z "$z" '.result[]|select(.name==$z)|.id' <<<"$zones")
+            recs=$(api GET "/zones/$zid/dns_records?per_page=100")
+            # Names and parking targets only: no origin address goes into the log.
+            jq -r --arg z "$z" '.result[]|select((.name|startswith("*.")) or (.content=="pixie.porkbun.com") or ($z|endswith("ccwu.cc")))|"  \($z): \(.type) \(.name) proxied=\(.proxied) parking=\(.content=="pixie.porkbun.com")"' <<<"$recs"
+          done
+          case "$MSG" in *"[apply]"*) ;; *) echo "list only"; exit 0;; esac
+          for z in holdr.lol moneyrate.lol; do
+            zid=$(jq -er --arg z "$z" '.result[]|select(.name==$z)|.id' <<<"$zones")
+            recs=$(api GET "/zones/$zid/dns_records?type=CNAME&name=*.$z")
+            jq -e '.success and (.result|length==1) and .result[0].content=="pixie.porkbun.com"' <<<"$recs" >/dev/null || die "$z: expected exactly one parking wildcard; nothing changed"
+            up "$z" || die "$z is not healthy before the change; nothing changed"
+            old=$(jq -c '.result[0]|{type,name,content,proxied,ttl}' <<<"$recs")
+            echo "::notice::rollback record $z $old"
+            del=$(api DELETE "/zones/$zid/dns_records/$(jq -r '.result[0].id' <<<"$recs")")
+            jq -e .success <<<"$del" >/dev/null || die "$z: delete refused, nothing changed: $(jq -c .errors <<<"$del")"
+            sleep 20
+            up "$z" || { api POST "/zones/$zid/dns_records" "$old" | jq -c '{success,errors}'; die "$z stopped answering; the record was put back"; }
+            echo "::notice::$z: wildcard removed, site answers 200"
+          done
