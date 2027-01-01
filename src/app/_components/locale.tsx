@@ -75,6 +75,11 @@ export function LocaleProvider({ children }: { children: ReactNode }) {
     setAiLocaleState(loadAiLocale());
   }, []);
 
+  // Dawn Lang and screen readers follow <html lang>.
+  useEffect(() => {
+    if (locale) document.documentElement.lang = locale;
+  }, [locale]);
+
   const setLocale = useCallback((l: LocaleCode) => {
     setLocaleState(l);
     try {

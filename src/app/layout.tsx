@@ -68,7 +68,12 @@ export default function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={`${GeistSans.variable}`}>
+    <html lang="en" className={`${GeistSans.variable}`} suppressHydrationWarning>
+      <head>
+        {/* Dawn Lang: fills holdr.locale from ?lang= / dawn-lang before the app reads it */}
+        {/* eslint-disable-next-line @next/next/no-sync-scripts -- it has to run before the app reads its language */}
+        <script src="https://dawnstudio.app/lib/dawn-lang/v1/dawn-lang.js" data-langs="en,zh-Hant,zh-Hans" data-key="holdr.locale" />
+      </head>
       <body className="bg-white dark:bg-zinc-950">
         <DawnStyle />
         <script
