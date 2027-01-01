@@ -1099,6 +1099,21 @@ function HoldingsTable({
   );
 }
 
+/** When the trade happened, in the edit sheet and the log form. */
+function TradeDateField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <div className="col-span-1">
+      <label className="mb-1 block text-xs text-zinc-500">Date</label>
+      <input
+        type="datetime-local"
+        className={inputCls}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
+  );
+}
+
 /**
  * Edit one manual transaction in place — the holding is recomputed from
  * the full log on save. IBKR-synced rows never reach this modal.
@@ -1223,15 +1238,7 @@ function EditTransactionModal({
           onChange={(v) => setFees(v)}
           width="100%"
         />
-        <div className="col-span-1">
-          <label className="mb-1 block text-xs text-zinc-500">Date</label>
-          <input
-            type="datetime-local"
-            className={inputCls}
-            value={executedAt}
-            onChange={(e) => setExecutedAt(e.target.value)}
-          />
-        </div>
+        <TradeDateField value={executedAt} onChange={setExecutedAt} />
         <TextInput
           label="Note"
           value={note}
@@ -1419,15 +1426,7 @@ function TransactionForm() {
           onChange={(v) => setFees(v)}
           width="100%"
         />
-        <div className="col-span-1">
-          <label className="mb-1 block text-xs text-zinc-500">Date</label>
-          <input
-            type="datetime-local"
-            className={inputCls}
-            value={executedAt}
-            onChange={(e) => setExecutedAt(e.target.value)}
-          />
-        </div>
+        <TradeDateField value={executedAt} onChange={setExecutedAt} />
         <div className="col-span-2">
           <TextInput
             label="Note (optional)"
