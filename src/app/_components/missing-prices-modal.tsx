@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
 import { X } from "lucide-react";
 import { IconButton } from "@astryxdesign/core";
 
 import { AstryxScope } from "~/app/_components/astryx-scope";
+import { Sheet } from "~/app/_components/sheet";
 
 export interface MissingSymbol {
   symbol: string;
@@ -46,7 +46,7 @@ function SymbolList({
 /**
  * Bottom-sheet modal listing the symbols Yahoo has no price history for.
  * Opened by tapping the "prices missing for N" caption in the Performance
- * section. Backdrop tap and Escape both dismiss it.
+ * section.
  *
  * `estimated` — symbols the curve values at their known average cost from
  * the trade log (real buy prices, flat through history). `symbols` — the
@@ -61,60 +61,37 @@ export function MissingPricesModal({
   estimated?: MissingSymbol[];
   onClose: () => void;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
   return (
-    <div
-      className="fixed inset-0 z-50"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Symbols without price history"
-    >
-      {/* Backdrop — tap outside to dismiss */}
-      <button
-        type="button"
-        aria-label="Close"
-        onClick={onClose}
-        className="absolute inset-0 h-full w-full cursor-default bg-black/60"
-      />
-      {/* Sheet */}
-      <div className="absolute inset-x-0 bottom-0 max-h-[80vh] overflow-y-auto rounded-t-2xl border-t border-zinc-700 bg-zinc-900 p-4 pb-8 sm:mx-auto sm:max-w-md sm:rounded-2xl sm:border">
-        <div className="mb-3 flex items-center justify-between gap-2">
-          <h3 className="text-base font-bold text-zinc-100">
-            Symbols without price history
-          </h3>
-          <AstryxScope>
-            <IconButton
-              variant="ghost"
-              label="Close"
-              icon={<X size={20} aria-hidden />}
-              onClick={onClose}
-            />
-          </AstryxScope>
-        </div>
-        {symbols.length === 0 && estimated.length === 0 ? (
-          <p className="py-4 text-center text-sm text-zinc-500">
-            Every holding has price history.
-          </p>
-        ) : (
-          <>
-            <SymbolList title="Valued at cost" items={estimated} className="mb-3" />
-            <SymbolList title="Excluded" items={symbols} />
-          </>
-        )}
-        <p className="mt-3 text-xs leading-relaxed text-zinc-400">
-          &quot;Valued at cost&quot; holdings use their real average buy price from your
-          trade log — flat through history, no prices invented. &quot;Excluded&quot;
-          holdings have neither price history nor a known cost, so the totals
-          shown cover the other holdings only.
-        </p>
+    <Sheet label="Symbols without price history" onClose={onClose} docked>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h3 className="text-base font-bold text-zinc-100">
+          Symbols without price history
+        </h3>
+        <AstryxScope>
+          <IconButton
+            variant="ghost"
+            label="Close"
+            icon={<X size={20} aria-hidden />}
+            onClick={onClose}
+          />
+        </AstryxScope>
       </div>
-    </div>
+      {symbols.length === 0 && estimated.length === 0 ? (
+        <p className="py-4 text-center text-sm text-zinc-500">
+          Every holding has price history.
+        </p>
+      ) : (
+        <>
+          <SymbolList title="Valued at cost" items={estimated} className="mb-3" />
+          <SymbolList title="Excluded" items={symbols} />
+        </>
+      )}
+      <p className="mt-3 text-xs leading-relaxed text-zinc-400">
+        &quot;Valued at cost&quot; holdings use their real average buy price from your
+        trade log — flat through history, no prices invented. &quot;Excluded&quot;
+        holdings have neither price history nor a known cost, so the totals
+        shown cover the other holdings only.
+      </p>
+    </Sheet>
   );
 }

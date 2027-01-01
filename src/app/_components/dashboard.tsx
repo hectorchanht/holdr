@@ -1,7 +1,7 @@
 "use client";
 
 import { DawnHeader } from "~/app/_components/dawn-chrome";
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { signOut, useSession } from "next-auth/react";
 import {
   ArrowDown,
@@ -120,6 +120,8 @@ import {
   TextInput,
 } from "@astryxdesign/core";
 import { AstryxScope } from "~/app/_components/astryx-scope";
+import { Sheet } from "~/app/_components/sheet";
+import { Tabs } from "~/app/_components/tabs";
 import { PushToggle } from "~/app/_components/push-toggle";
 import { FinancialFreedom } from "~/app/_components/financial-freedom";
 import { DiamondHands } from "~/app/_components/diamond-hands";
@@ -412,14 +414,6 @@ function HoldingsTable({
       /* ignore */
     }
   }, [visibleCols, colsHydrated]);
-  useEffect(() => {
-    if (!colsOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setColsOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [colsOpen]);
   const visibleSet = useMemo(() => new Set(visibleCols), [visibleCols]);
 
   const filtered = useMemo(() => {
@@ -845,65 +839,54 @@ function HoldingsTable({
 
 {/* Column picker: bottom sheet on mobile, centered dialog on desktop */}
       {colsOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4"
-          onClick={() => setColsOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Choose holdings columns"
-            className="w-full max-w-sm rounded-t-2xl border border-zinc-700 bg-zinc-900 p-4 shadow-2xl sm:rounded-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-2 flex items-center justify-between">
-              <h3 className="text-sm font-semibold uppercase tracking-wide text-zinc-200">
-                Columns
-              </h3>
-              <AstryxScope>
-                <IconButton
-                  variant="ghost"
-                  label="Close column picker"
-                  icon={<X size={16} />}
-                  onClick={() => setColsOpen(false)}
-                />
-              </AstryxScope>
-            </div>
+        <Sheet label="Choose holdings columns" onClose={() => setColsOpen(false)}>
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-sm font-semibold uppercase tracking-wide text-zinc-200">
+              Columns
+            </h3>
             <AstryxScope>
-              <CheckboxInput
-                label="Company names"
-                value={showNames}
-                onChange={(checked) => toggleShowNames(checked)}
-                width="100%"
+              <IconButton
+                variant="ghost"
+                label="Close column picker"
+                icon={<X size={16} />}
+                onClick={() => setColsOpen(false)}
               />
-              <div className="my-1 border-t border-zinc-800" />
-              <div className="max-h-[60vh] overflow-y-auto">
-                {HOLDINGS_ALL_COLUMNS.map((c) => {
-                  const checked = visibleSet.has(c.key);
-                  const isLast = checked && visibleCols.length === 1;
-                  return (
-                    <CheckboxInput
-                      key={c.key}
-                      label={c.label}
-                      value={checked}
-                      isDisabled={isLast}
-                      disabledMessage="At least one column must stay visible"
-                      onChange={() => {
-                        // Outcome guard: isDisabled is aria-only.
-                        if (isLast) return;
-                        setVisibleCols((prev) => toggleColumnKey(prev, c.key));
-                      }}
-                      width="100%"
-                    />
-                  );
-                })}
-              </div>
             </AstryxScope>
-            <p className="mt-2 text-xs text-zinc-500">
-              Symbol is always shown. At least one column must stay visible.
-            </p>
           </div>
-        </div>
+          <AstryxScope>
+            <CheckboxInput
+              label="Company names"
+              value={showNames}
+              onChange={(checked) => toggleShowNames(checked)}
+              width="100%"
+            />
+            <div className="my-1 border-t border-zinc-800" />
+            <div className="max-h-[60vh] overflow-y-auto">
+              {HOLDINGS_ALL_COLUMNS.map((c) => {
+                const checked = visibleSet.has(c.key);
+                const isLast = checked && visibleCols.length === 1;
+                return (
+                  <CheckboxInput
+                    key={c.key}
+                    label={c.label}
+                    value={checked}
+                    isDisabled={isLast}
+                    disabledMessage="At least one column must stay visible"
+                    onChange={() => {
+                      // Outcome guard: isDisabled is aria-only.
+                      if (isLast) return;
+                      setVisibleCols((prev) => toggleColumnKey(prev, c.key));
+                    }}
+                    width="100%"
+                  />
+                );
+              })}
+            </div>
+          </AstryxScope>
+          <p className="mt-2 text-xs text-zinc-500">
+            Symbol is always shown. At least one column must stay visible.
+          </p>
+        </Sheet>
       )}
 
       {/* Mobile: position cards instead of a wide swipe table */}
@@ -1028,69 +1011,60 @@ function HoldingsTable({
       />
     )}
     {clearOpen && (
-      <div
-        className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4"
-        onClick={() => setClearOpen(false)}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Clear manual data"
-      >
-        <div
-          className="w-full max-w-md rounded-t-2xl sm:rounded-2xl border border-zinc-700 bg-zinc-900 p-4"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="mb-3 flex items-center justify-between">
-            <div className="text-sm font-semibold text-zinc-100">
-              Clear manual data
-            </div>
-            <AstryxScope>
-              <IconButton
-                variant="ghost"
-                size="sm"
-                label="Close"
-                icon={<X size={14} />}
-                onClick={() => setClearOpen(false)}
-              />
-            </AstryxScope>
+      <Sheet label="Clear manual data" onClose={() => setClearOpen(false)}>
+        <div className="mb-3 flex items-center justify-between">
+          <div className="text-sm font-semibold text-zinc-100">
+            Clear manual data
           </div>
-          <p className="mb-3 text-xs leading-relaxed text-zinc-400">
-            Delete all {manualStats.n} manual holdings and their trades from the
-            transaction log. Broker snapshots are untouched &mdash; re-sync IBKR
-            afterwards to rebuild from full history.
-          </p>
-          <div className="mb-3 grid gap-2">
-            {(["manual", "all"] as const).map((sc) => (
-              <ChoiceButton
-                key={sc}
-                tone="red"
-                selected={clearScope === sc}
-                onClick={() => setClearScope(sc)}
-              >
-                <div className="font-semibold">
-                  {sc === "manual" ? "Hand-entered trades only" : "Full reset"}
-                </div>
-                <div className="mt-0.5 text-zinc-500">
-                  {sc === "manual"
-                    ? "Removes trades you entered by hand. Holdings derived from IBKR syncs stay and are recomputed."
-                    : "Also removes IBKR-imported trades. Everything in the log goes."}
-                </div>
-              </ChoiceButton>
-            ))}
-          </div>
-          <AstryxScope className="mb-3">
-            <CheckboxInput
-              label="I understand this cannot be undone. Export a backup first if unsure."
-              value={clearAck}
-              onChange={(checked) => setClearAck(checked)}
-              width="100%"
+          <AstryxScope>
+            <IconButton
+              variant="ghost"
+              size="sm"
+              label="Close"
+              icon={<X size={14} />}
+              onClick={() => setClearOpen(false)}
             />
           </AstryxScope>
-          {clearManual.error && (
-            <div className="mb-3 rounded-lg border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-300">
-              {clearManual.error.message}
-            </div>
-          )}
-          <AstryxScope className="flex gap-2">
+        </div>
+        <p className="mb-3 text-xs leading-relaxed text-zinc-400">
+          Delete all {manualStats.n} manual holdings and their trades from the
+          transaction log. Broker snapshots are untouched &mdash; re-sync IBKR
+          afterwards to rebuild from full history.
+        </p>
+        <div className="mb-3 grid gap-2">
+          {(["manual", "all"] as const).map((sc) => (
+            <ChoiceButton
+              key={sc}
+              tone="red"
+              selected={clearScope === sc}
+              onClick={() => setClearScope(sc)}
+            >
+              <div className="font-semibold">
+                {sc === "manual" ? "Hand-entered trades only" : "Full reset"}
+              </div>
+              <div className="mt-0.5 text-zinc-500">
+                {sc === "manual"
+                  ? "Removes trades you entered by hand. Holdings derived from IBKR syncs stay and are recomputed."
+                  : "Also removes IBKR-imported trades. Everything in the log goes."}
+              </div>
+            </ChoiceButton>
+          ))}
+        </div>
+        <AstryxScope className="mb-3">
+          <CheckboxInput
+            label="I understand this cannot be undone. Export a backup first if unsure."
+            value={clearAck}
+            onChange={(checked) => setClearAck(checked)}
+            width="100%"
+          />
+        </AstryxScope>
+        {clearManual.error && (
+          <div className="mb-3 rounded-lg border border-red-500/40 bg-red-500/10 p-2 text-xs text-red-300">
+            {clearManual.error.message}
+          </div>
+        )}
+        <AstryxScope className="flex gap-2">
+          <div className="flex-1">
             <Button
               variant="secondary"
               isIconOnly
@@ -1100,6 +1074,8 @@ function HoldingsTable({
               width="100%"
               onClick={() => setClearOpen(false)}
             />
+          </div>
+          <div className="flex-1">
             <Button
               variant="destructive"
               isIconOnly
@@ -1115,9 +1091,9 @@ function HoldingsTable({
                 clearManual.mutate({ includeIbkr: clearScope === "all" });
               }}
             />
-          </AstryxScope>
-        </div>
-      </div>
+          </div>
+        </AstryxScope>
+      </Sheet>
     )}
     </div>
   );
@@ -1189,122 +1165,111 @@ function EditTransactionModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4"
-      onClick={onClose}
-      role="dialog"
-      aria-modal="true"
-      aria-label={"Edit trade " + txn.symbol}
-    >
-      <div
-        className="w-full max-w-md rounded-t-2xl sm:rounded-2xl border border-zinc-700 bg-zinc-900 p-4"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <div className="text-sm font-semibold text-zinc-100">
-            Edit trade · {txn.symbol}
-          </div>
-          <AstryxScope>
-            <IconButton
-              variant="ghost"
-              size="sm"
-              label="Close"
-              tooltip="Close"
-              icon={<X size={14} />}
-              onClick={onClose}
-            />
-          </AstryxScope>
+    <Sheet label={"Edit trade " + txn.symbol} onClose={onClose}>
+      <div className="mb-3 flex items-center justify-between">
+        <div className="text-sm font-semibold text-zinc-100">
+          Edit trade · {txn.symbol}
         </div>
         <AstryxScope>
-        <form onSubmit={save} className="grid grid-cols-2 gap-3">
-          <div className="col-span-1">
-            <label className="mb-1 block text-xs text-zinc-500">Type</label>
-            <div className="flex overflow-hidden rounded-lg border border-zinc-700">
-              {(["BUY", "SELL"] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setType(t)}
-                  className={"flex-1 py-2 text-sm font-semibold " + (type === t
-                    ? t === "BUY"
-                      ? "bg-emerald-600 text-white"
-                      : "bg-rose-600 text-white"
-                    : "bg-zinc-800 text-zinc-400 hover:bg-zinc-700")}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          </div>
-          <TextInput
-            label="Quantity"
-            inputMode="decimal"
-            value={quantity}
-            onChange={(v) => setQuantity(v)}
-            width="100%"
+          <IconButton
+            variant="ghost"
+            size="sm"
+            label="Close"
+            tooltip="Close"
+            icon={<X size={14} />}
+            onClick={onClose}
           />
-          <TextInput
-            label="Price / share"
-            inputMode="decimal"
-            value={price}
-            onChange={(v) => setPrice(v)}
-            width="100%"
-          />
-          <TextInput
-            label="Fees"
-            inputMode="decimal"
-            value={fees}
-            onChange={(v) => setFees(v)}
-            width="100%"
-          />
-          <div className="col-span-1">
-            <label className="mb-1 block text-xs text-zinc-500">Date</label>
-            <input
-              type="datetime-local"
-              className={inputCls}
-              value={executedAt}
-              onChange={(e) => setExecutedAt(e.target.value)}
-            />
-          </div>
-          <TextInput
-            label="Note"
-            value={note}
-            onChange={(v) => setNote(v)}
-            width="100%"
-          />
-          {error && (
-            <p className="col-span-2 text-xs text-rose-400">{error}</p>
-          )}
-          <div className="col-span-2 flex gap-2">
-            <div className="flex-1">
-              <Button
-                variant="secondary"
-                width="100%"
-                isIconOnly
-                icon={<X size={15} />}
-                label="Cancel"
-                tooltip="Cancel"
-                onClick={onClose}
-              />
-            </div>
-            <div className="flex-1">
-              <Button
-                type="submit"
-                variant="primary"
-                width="100%"
-                isIconOnly
-                icon={<Check size={15} />}
-                label="Save"
-                tooltip="Save"
-                isDisabled={update.isPending}
-                isLoading={update.isPending}
-              />
-            </div>
-          </div>
-        </form>
         </AstryxScope>
       </div>
-    </div>
+      <AstryxScope>
+      <form onSubmit={save} className="grid grid-cols-2 gap-3">
+        <div className="col-span-1">
+          <label className="mb-1 block text-xs text-zinc-500">Type</label>
+          <div className="flex overflow-hidden rounded-lg border border-zinc-700">
+            {(["BUY", "SELL"] as const).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setType(t)}
+                className={"flex-1 py-2 text-sm font-semibold " + (type === t
+                  ? t === "BUY"
+                    ? "bg-emerald-600 text-white"
+                    : "bg-rose-600 text-white"
+                  : "bg-zinc-800 text-zinc-400 hover:bg-zinc-700")}
+              >
+                {t}
+              </button>
+            ))}
+          </div>
+        </div>
+        <TextInput
+          label="Quantity"
+          inputMode="decimal"
+          value={quantity}
+          onChange={(v) => setQuantity(v)}
+          width="100%"
+        />
+        <TextInput
+          label="Price / share"
+          inputMode="decimal"
+          value={price}
+          onChange={(v) => setPrice(v)}
+          width="100%"
+        />
+        <TextInput
+          label="Fees"
+          inputMode="decimal"
+          value={fees}
+          onChange={(v) => setFees(v)}
+          width="100%"
+        />
+        <div className="col-span-1">
+          <label className="mb-1 block text-xs text-zinc-500">Date</label>
+          <input
+            type="datetime-local"
+            className={inputCls}
+            value={executedAt}
+            onChange={(e) => setExecutedAt(e.target.value)}
+          />
+        </div>
+        <TextInput
+          label="Note"
+          value={note}
+          onChange={(v) => setNote(v)}
+          width="100%"
+        />
+        {error && (
+          <p className="col-span-2 text-xs text-rose-400">{error}</p>
+        )}
+        <div className="col-span-2 flex gap-2">
+          <div className="flex-1">
+            <Button
+              variant="secondary"
+              width="100%"
+              isIconOnly
+              icon={<X size={15} />}
+              label="Cancel"
+              tooltip="Cancel"
+              onClick={onClose}
+            />
+          </div>
+          <div className="flex-1">
+            <Button
+              type="submit"
+              variant="primary"
+              width="100%"
+              isIconOnly
+              icon={<Check size={15} />}
+              label="Save"
+              tooltip="Save"
+              isDisabled={update.isPending}
+              isLoading={update.isPending}
+            />
+          </div>
+        </div>
+      </form>
+      </AstryxScope>
+    </Sheet>
   );
 }
 
@@ -1639,6 +1604,7 @@ function TransactionList() {
     },
   ];
 
+  const panelId = useId();
   const txnSort = useTableSort(columns, {
     defaultKey: "date",
     storageKey: "txn",
@@ -1684,36 +1650,20 @@ function TransactionList() {
             ))}
           </SegmentedControl>
         </AstryxScope>
-        <div
-          className="flex shrink-0 overflow-hidden rounded-lg border border-zinc-300 dark:border-zinc-700"
-          role="tablist"
-          aria-label="Transaction source"
-        >
-          {(
-            [
-              { key: "manual", label: "Manual" },
-              { key: "ibkr", label: "IBKR" },
-            ] as const
-          ).map(({ key, label }) => (
-            <button
-              key={key}
-              type="button"
-              role="tab"
-              onClick={() => {
-                setTab(key);
-                pager.reset();
-              }}
-              aria-selected={tab === key}
-              className={`px-2.5 py-1.5 text-xs font-semibold uppercase ${
-                tab === key
-                  ? "bg-zinc-600 text-white"
-                  : "bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-700"
-              }`}
-            >
-              {label} · {key === "ibkr" ? counts.ibkr : counts.manual}
-            </button>
-          ))}
-        </div>
+        <Tabs
+          label="Transaction source"
+          size="sm"
+          className="shrink-0"
+          value={tab}
+          onChange={(key) => {
+            setTab(key);
+            pager.reset();
+          }}
+          tabs={[
+            { id: "manual", label: `Manual · ${counts.manual}`, panelId },
+            { id: "ibkr", label: `IBKR · ${counts.ibkr}`, panelId },
+          ]}
+        />
         <AstryxScope className="shrink-0">
           <IconButton
             variant="secondary"
@@ -1724,31 +1674,33 @@ function TransactionList() {
           />
         </AstryxScope>
       </div>
-      {isLoading ? (
-        <div className="px-1 py-2">
-          <RowSkeleton rows={6} />
-        </div>
-      ) : (
-        <DataTable
-          columns={columns}
-          rows={pager.rows}
-          keyOf={(t) => t.id}
-          sort={txnSort.sort}
-          onSortChange={handleTxnSortChange}
-          emptyText={
-            query || typeFilter !== "ALL"
-              ? "No transactions match that filter."
-              : "Nothing logged yet."
-          }
-          footer={
-            <Pagination
-              page={pager.page}
-              pageCount={pager.pageCount}
-              onPage={pager.setPage}
-            />
-          }
-        />
-      )}
+      <div id={panelId} role="tabpanel" aria-label={tab === "ibkr" ? "IBKR" : "Manual"}>
+        {isLoading ? (
+          <div className="px-1 py-2">
+            <RowSkeleton rows={6} />
+          </div>
+        ) : (
+          <DataTable
+            columns={columns}
+            rows={pager.rows}
+            keyOf={(t) => t.id}
+            sort={txnSort.sort}
+            onSortChange={handleTxnSortChange}
+            emptyText={
+              query || typeFilter !== "ALL"
+                ? "No transactions match that filter."
+                : "Nothing logged yet."
+            }
+            footer={
+              <Pagination
+                page={pager.page}
+                pageCount={pager.pageCount}
+                onPage={pager.setPage}
+              />
+            }
+          />
+        )}
+      </div>
     </div>
   );
 }
@@ -1936,44 +1888,37 @@ function StockBrokers({
     { id: "longbridge", label: "Longbridge 長橋" },
     { id: "webull", label: "Webull" },
   ];
+  const baseId = useId();
+  const panelId = (id: BrokerTab) => `${baseId}-${id}`;
+  const panel = (id: BrokerTab) => ({
+    id: panelId(id),
+    role: "tabpanel",
+    "aria-label": tabs.find((t) => t.id === id)!.label,
+    className: tab === id ? "" : "hidden",
+  });
 
   return (
     <div>
-      <div
-        role="tablist"
-        aria-label="Stock broker"
-        className="mb-3 flex overflow-x-auto rounded-lg border border-zinc-300 [scrollbar-width:none] dark:border-zinc-700 [&::-webkit-scrollbar]:hidden"
-      >
-        {tabs.map((t) => (
-          <button
-            key={t.id}
-            role="tab"
-            aria-selected={tab === t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`shrink-0 whitespace-nowrap px-3 py-2 text-sm font-semibold transition sm:flex-1 ${
-              tab === t.id
-                ? "bg-zinc-600 text-white"
-                : "bg-zinc-200 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-700"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-      <div className={tab === "ibkr" ? "" : "hidden"}>
+      <Tabs
+        label="Stock broker"
+        className="mb-3"
+        value={tab}
+        onChange={setTab}
+        tabs={tabs.map((t) => ({ ...t, panelId: panelId(t.id) }))}
+      />
+      <div {...panel("ibkr")}>
         <BrokerCard onPositions={onPositions} />
       </div>
-      <div className={tab === "questrade" ? "" : "hidden"}>
+      <div {...panel("questrade")}>
         <QuestradeCard />
       </div>
-      <div className={tab === "futu" ? "" : "hidden"}>
+      <div {...panel("futu")}>
         <FutuCard />
       </div>
-      <div className={tab === "longbridge" ? "" : "hidden"}>
+      <div {...panel("longbridge")}>
         <LongbridgeCard />
       </div>
-      <div className={tab === "webull" ? "" : "hidden"}>
+      <div {...panel("webull")}>
         <WebullCard />
       </div>
     </div>
@@ -2689,55 +2634,44 @@ function DashboardInner() {
         </FloatingButton>
       )}
       {missingOpen && data && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4"
-          onClick={() => setMissingOpen(false)}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Positions without a price"
-        >
-          <div
-            className="max-h-[80vh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-zinc-700 bg-zinc-900 p-4 sm:rounded-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-1 flex items-center justify-between">
-              <div className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-100">
-                <TriangleAlert size={14} className="text-amber-400" />
-                No price ·{" "}
-                {data.rows.filter((r) => r.marketValue == null).length}
-              </div>
-              <AstryxScope>
-                <IconButton
-                  variant="ghost"
-                  size="sm"
-                  label="Close"
-                  icon={<X size={14} />}
-                  onClick={() => setMissingOpen(false)}
-                />
-              </AstryxScope>
+        <Sheet label="Positions without a price" onClose={() => setMissingOpen(false)}>
+          <div className="mb-1 flex items-center justify-between">
+            <div className="inline-flex items-center gap-1.5 text-sm font-semibold text-zinc-100">
+              <TriangleAlert size={14} className="text-amber-400" />
+              No price ·{" "}
+              {data.rows.filter((r) => r.marketValue == null).length}
             </div>
-            <p className="mb-3 text-xs text-zinc-500">
-              No live price — value not counted in the total.
-            </p>
-            <div className="grid gap-1.5">
-              {data.rows
-                .filter((r) => r.marketValue == null)
-                .map((r) => (
-                  <div
-                    key={r.id}
-                    className="flex items-center justify-between rounded-lg border border-zinc-800 px-3 py-2"
-                  >
-                    <span className="text-sm font-semibold text-zinc-100">
-                      {r.symbol}
-                    </span>
-                    <span className="text-xs uppercase text-zinc-500">
-                      {r.brokerLabel ?? "manual"}
-                    </span>
-                  </div>
-                ))}
-            </div>
+            <AstryxScope>
+              <IconButton
+                variant="ghost"
+                size="sm"
+                label="Close"
+                icon={<X size={14} />}
+                onClick={() => setMissingOpen(false)}
+              />
+            </AstryxScope>
           </div>
-        </div>
+          <p className="mb-3 text-xs text-zinc-500">
+            No live price — value not counted in the total.
+          </p>
+          <div className="grid gap-1.5">
+            {data.rows
+              .filter((r) => r.marketValue == null)
+              .map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between rounded-lg border border-zinc-800 px-3 py-2"
+                >
+                  <span className="text-sm font-semibold text-zinc-100">
+                    {r.symbol}
+                  </span>
+                  <span className="text-xs uppercase text-zinc-500">
+                    {r.brokerLabel ?? "manual"}
+                  </span>
+                </div>
+              ))}
+          </div>
+        </Sheet>
       )}
     </div>
   );

@@ -146,7 +146,7 @@ describe("edit and delete a trade", () => {
     await open();
     await click("Review AAPL trades");
     await click("Edit trade t1");
-    return document.querySelector<HTMLElement>('[role=dialog][aria-label="Edit trade AAPL"]')!;
+    return document.querySelector<HTMLElement>('dialog[aria-label="Edit trade AAPL"]')!;
   };
 
   it("sends the changed trade under its own id and closes", async () => {
@@ -157,7 +157,7 @@ describe("edit and delete a trade", () => {
     expect(inputsOf("portfolio.updateTransaction")).toEqual([
       expect.objectContaining({ id: "t1", type: "BUY", quantity: 7, price: 90, fees: 1.5, note: "" }),
     ]);
-    expect(document.querySelector("[role=dialog]")).toBeNull();
+    expect(document.querySelector("dialog")).toBeNull();
   });
 
   it("a refused edit keeps the dialog open with the reason", async () => {
@@ -210,7 +210,7 @@ describe("delete a holding", () => {
 });
 
 describe("clear manual data", () => {
-  const dialog = () => document.querySelector<HTMLElement>('[role=dialog][aria-label="Clear manual data"]')!;
+  const dialog = () => document.querySelector<HTMLElement>('dialog[aria-label="Clear manual data"]')!;
   const openDialog = async () => {
     await open();
     await click("Manual holdings", section("holdings"));
@@ -292,7 +292,7 @@ describe("overview", () => {
     server["portfolio.summary"] = () => summary([row("AAPL", "manual"), row("GONE", "manual", null)]);
     await open();
     await click("1 no price");
-    const dialog = document.querySelector('[role=dialog][aria-label="Positions without a price"]')!;
+    const dialog = document.querySelector('dialog[aria-label="Positions without a price"]')!;
     expect(dialog.textContent).toContain("GONE");
     expect(dialog.textContent).not.toContain("AAPL");
   });

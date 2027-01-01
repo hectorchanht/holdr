@@ -79,3 +79,36 @@
   letter-spacing: revert-layer;
   cursor: revert-layer;
 }
+
+/*
+ * Kit controls that hold or sit among the app's own text (sheet.tsx, tabs.tsx).
+ * They take the .astryx-scope tokens without data-astryx-theme, whose reset
+ * would restyle every p and h inside them.
+ */
+.holdr-sheet.holdr-sheet {
+  --color-overlay: rgb(0 0 0 / 0.6);
+  font: inherit;
+  letter-spacing: inherit;
+  inset: auto 0 0;
+  max-width: 28rem;
+  margin: 0 auto;
+  border: 1px solid var(--color-border);
+  border-radius: 1rem 1rem 0 0;
+}
+@media (min-width: 640px) {
+  .holdr-sheet.holdr-sheet {
+    border-radius: 1rem;
+  }
+  .holdr-sheet.holdr-sheet:not(.holdr-sheet-docked) {
+    inset: 0;
+    margin: auto;
+  }
+}
+
+/* The fill marks the chosen tab, so the kit's underline is not drawn. */
+.holdr-tabs.holdr-tabs > * {
+  gap: 0;
+}
+.holdr-tabs .astryx-tab-indicator {
+  display: none;
+}

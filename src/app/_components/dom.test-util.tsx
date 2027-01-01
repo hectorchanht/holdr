@@ -35,6 +35,16 @@ const link: TRPCLink<AppRouter> = () => ({ op }) =>
     );
   });
 
+// jsdom has <dialog> but not its modal methods; kit-controls.test.ts has the real ones.
+if (typeof HTMLDialogElement !== "undefined") {
+  HTMLDialogElement.prototype.showModal ??= function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function () {
+    this.open = false;
+  };
+}
+
 let root: Root | undefined;
 let client: QueryClient | undefined;
 
@@ -87,7 +97,11 @@ export async function resetDom() {
   calls.length = 0;
 }
 
-const nameOf = (el: Element) => (el.getAttribute("aria-label") ?? el.textContent ?? "").trim();
+const nameOf = (el: Element) => {
+  const shown = el.cloneNode(true) as Element;
+  shown.querySelectorAll("[aria-hidden=true]").forEach((e) => e.remove());
+  return (el.getAttribute("aria-label") ?? shown.textContent ?? "").trim();
+};
 
 /** The first button (or tab, radio, switch) with this accessible name. */
 export function button(name: string | RegExp, within: ParentNode = document): HTMLElement {
