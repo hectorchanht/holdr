@@ -171,11 +171,6 @@
   },
   {
    "kind": "localStorage",
-   "name": "holdr.ui.collapsed.*",
-   "ok": "collapsed-panel UI state"
-  },
-  {
-   "kind": "localStorage",
    "name": "holdr.tablesort.*",
    "ok": "table sort preference"
   },

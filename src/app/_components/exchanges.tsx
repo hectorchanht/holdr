@@ -1260,39 +1260,3 @@ export function ExchangeCards({
     </div>
   );
 }
-
-/** Collapsible wrapper used by the dashboard (mirrors the IBKR card). */
-export function ExchangePositionsToggle({ positions }: { positions: ExchangePositionLike[] }) {
-  const [open, setOpen] = useState(false);
-  if (positions.length === 0) return null;
-  return (
-    <div className="mt-3">
-      <button
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        className="flex items-center gap-2 text-sm text-zinc-400 hover:text-zinc-200"
-      >
-        <ChevronDown size={14} className={`shrink-0 text-zinc-500 transition-transform ${open ? "" : "-rotate-90"}`} />
-        <span>
-          {positions.length} crypto position{positions.length === 1 ? "" : "s"} — also listed in Holdings above
-        </span>
-        <span className="text-xs text-zinc-600">{open ? "hide" : "show"}</span>
-      </button>
-      {open && (
-        <ul className="mt-2 space-y-1 text-sm text-zinc-300">
-          {positions.map((p) => (
-            <li key={`${p.label}-${p.symbol}`} className="flex justify-between tabular-nums">
-              <span>
-                <span className="font-semibold">{p.symbol}</span>
-                <span className="ml-2 text-xs text-zinc-500">{p.label}</span>
-              </span>
-              <span>
-                {p.quantity} {p.markPrice != null ? `@ $${p.markPrice}` : ""}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-}

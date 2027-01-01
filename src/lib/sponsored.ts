@@ -37,14 +37,6 @@ export const AIRALO_URL = "";
 export const KOINLY_URL = "";
 export const AIRWALLEX_URL = "";
 
-/** hasXLink()-style guards: a link only renders when its URL is non-empty. */
-export const hasWiseLink = () => WISE_URL.length > 0;
-export const hasCoinbaseLink = () => COINBASE_URL.length > 0;
-export const hasBinanceLink = () => BINANCE_URL.length > 0;
-export const hasAiraloLink = () => AIRALO_URL.length > 0;
-export const hasKoinlyLink = () => KOINLY_URL.length > 0;
-export const hasAirwallexLink = () => AIRWALLEX_URL.length > 0;
-
 const referral = (
   href: string,
   label: string,

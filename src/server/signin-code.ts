@@ -291,14 +291,6 @@ export async function mintSignInCode(
   return code;
 }
 
-/** Burn the code leg (the link was used, or the intent is over). */
-export async function burnSignInCode(
-  store: SignInCodeStore,
-  email: string,
-): Promise<void> {
-  await store.deleteCode(email);
-}
-
 // --- verify -------------------------------------------------------------
 
 export type VerifyCodeOutcome =
